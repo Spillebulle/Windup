@@ -47,6 +47,11 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="0.4.4" date="2026-11-02">
+      <description>
+        <p>Pictures in the clipboard popup and the Steps review stay inside their rounded corners, and the popup no longer squashes them.</p>
+      </description>
+    </release>
     <release version="0.4.3" date="2026-10-31">
       <description>
         <p>On Windows, closing the window keeps Windup running in the background, with an icon in the notification area to open it again or quit.</p>

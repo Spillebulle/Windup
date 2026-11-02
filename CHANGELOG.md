@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.4
+
+- Pictures in the clipboard popup and the Steps review stay inside their rounded corners; the square corners used to show past the outline.
+- Pictures in the clipboard popup are no longer squashed into their square: a wide or tall picture shows its middle, cropped to fit.
+
 ## 0.4.3
 
 - On Windows, closing the window no longer quits Windup when "Run in background" is on (it is by default): the shortcuts and the clipboard history keep working, and Windup has an icon in the notification area. Click it to open the window again, or right-click it for Open Windup and Quit Windup. Starting Windup again also brings the window back.
