@@ -308,11 +308,14 @@ impl ReviewView {
         );
         match thumb {
             Some(t) => {
-                painter.image(
-                    t.id(),
-                    pic,
-                    Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)),
-                    egui::Color32::WHITE,
+                // Rounded like its outline, or the corners show past it.
+                painter.add(
+                    egui::epaint::RectShape::filled(
+                        pic,
+                        metrics::RADIUS_TIGHT,
+                        egui::Color32::WHITE,
+                    )
+                    .with_texture(t.id(), Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0))),
                 );
             }
             None => {

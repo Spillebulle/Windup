@@ -485,11 +485,14 @@ impl PopupView {
                         pos2(rect.min.x + metrics::PAD_STRIP, rect.min.y + 6.0),
                         vec2(36.0, 36.0),
                     );
-                    painter.image(
-                        texture.id(),
-                        thumb_rect,
-                        Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-                        Color32::WHITE,
+                    // Rounded like its outline, or the corners show past it.
+                    painter.add(
+                        egui::epaint::RectShape::filled(
+                            thumb_rect,
+                            metrics::RADIUS_TIGHT,
+                            Color32::WHITE,
+                        )
+                        .with_texture(texture.id(), cover_uv(*thumb_w, *thumb_h)),
                     );
                     painter.rect_stroke(
                         thumb_rect,
@@ -655,6 +658,14 @@ impl PopupView {
     }
 }
 
+/// The part of a `w` × `h` picture that fills a square without squashing
+/// it: the middle, cropped on the long side.
+fn cover_uv(w: u32, h: u32) -> Rect {
+    let (w, h) = (w.max(1) as f32, h.max(1) as f32);
+    let (u, v) = if w > h { (h / w, 1.0) } else { (1.0, w / h) };
+    Rect::from_center_size(pos2(0.5, 0.5), vec2(u, v))
+}
+
 fn fit_text(
     ui: &Ui,
     text: &str,
@@ -667,4 +678,29 @@ fn fit_text(
     job.wrap.break_anywhere = true;
     job.wrap.max_rows = 1;
     ui.fonts(|f| f.layout_job(job))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cover_uv;
+    use egui::{Rect, pos2};
+
+    #[test]
+    fn a_wide_picture_is_cropped_at_the_sides_not_squashed() {
+        let uv = cover_uv(200, 100);
+        assert_eq!(uv, Rect::from_min_max(pos2(0.25, 0.0), pos2(0.75, 1.0)));
+    }
+
+    #[test]
+    fn a_tall_picture_is_cropped_at_top_and_bottom() {
+        let uv = cover_uv(100, 400);
+        assert_eq!(uv, Rect::from_min_max(pos2(0.0, 0.375), pos2(1.0, 0.625)));
+    }
+
+    #[test]
+    fn a_square_or_empty_picture_shows_whole() {
+        let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+        assert_eq!(cover_uv(64, 64), whole);
+        assert_eq!(cover_uv(0, 0), whole);
+    }
 }
