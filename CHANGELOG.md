@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.5
+
+- The Linux packages no longer ask for libxdo, which Windup stopped using some time ago. Fedora 45 ships a newer libxdo than the one asked for, so the `.rpm` could not be installed there, and Windup and the other Spillebulle applications stopped receiving updates through apt, dnf and pacman.
+
 ## 0.4.4
 
 - Pictures in the clipboard popup and the Steps review stay inside their rounded corners; the square corners used to show past the outline.

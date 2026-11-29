@@ -23,20 +23,20 @@
 
 ## Install
 
-**Windup 0.4.4.** Take the installer for your PC, or browse the
+**Windup 0.4.5.** Take the installer for your PC, or browse the
 [release itself](https://github.com/Spillebulle/Windup/releases/latest) for the
 notes.
 
 | | x64 | ARM64 |
 |---|---|---|
-| Windows | [Installer](https://github.com/Spillebulle/Windup/releases/download/v0.4.4/windup-setup-0.4.4-x64.exe) | [Installer](https://github.com/Spillebulle/Windup/releases/download/v0.4.4/windup-setup-0.4.4-arm64.exe) |
-| Windows, `.msi` to deploy | [`.msi`](https://github.com/Spillebulle/Windup/releases/download/v0.4.4/windup-0.4.4-x64.msi) | [`.msi`](https://github.com/Spillebulle/Windup/releases/download/v0.4.4/windup-0.4.4-arm64.msi) |
-| Windows, no installer | [`.zip`](https://github.com/Spillebulle/Windup/releases/download/v0.4.4/windup-0.4.4-x86_64-pc-windows-msvc.zip) | [`.zip`](https://github.com/Spillebulle/Windup/releases/download/v0.4.4/windup-0.4.4-aarch64-pc-windows-msvc.zip) |
-| Debian, Ubuntu, Mint, Pop!\_OS | [`.deb`](https://github.com/Spillebulle/Windup/releases/download/v0.4.4/windup_0.4.4_amd64.deb) | |
-| Fedora, openSUSE | [`.rpm`](https://github.com/Spillebulle/Windup/releases/download/v0.4.4/windup-0.4.4-1.x86_64.rpm) | |
-| Arch, CachyOS, EndeavourOS, Manjaro | [`.pkg.tar.zst`](https://github.com/Spillebulle/Windup/releases/download/v0.4.4/windup-bin-0.4.4-1-x86_64.pkg.tar.zst) | |
-| Any other Linux | [AppImage](https://github.com/Spillebulle/Windup/releases/download/v0.4.4/Windup-0.4.4-x86_64.AppImage) | |
-| Linux, no package | [`.tar.gz`](https://github.com/Spillebulle/Windup/releases/download/v0.4.4/windup-0.4.4-x86_64-unknown-linux-gnu.tar.gz) | |
+| Windows | [Installer](https://github.com/Spillebulle/Windup/releases/download/v0.4.5/windup-setup-0.4.5-x64.exe) | [Installer](https://github.com/Spillebulle/Windup/releases/download/v0.4.5/windup-setup-0.4.5-arm64.exe) |
+| Windows, `.msi` to deploy | [`.msi`](https://github.com/Spillebulle/Windup/releases/download/v0.4.5/windup-0.4.5-x64.msi) | [`.msi`](https://github.com/Spillebulle/Windup/releases/download/v0.4.5/windup-0.4.5-arm64.msi) |
+| Windows, no installer | [`.zip`](https://github.com/Spillebulle/Windup/releases/download/v0.4.5/windup-0.4.5-x86_64-pc-windows-msvc.zip) | [`.zip`](https://github.com/Spillebulle/Windup/releases/download/v0.4.5/windup-0.4.5-aarch64-pc-windows-msvc.zip) |
+| Debian, Ubuntu, Mint, Pop!\_OS | [`.deb`](https://github.com/Spillebulle/Windup/releases/download/v0.4.5/windup_0.4.5_amd64.deb) | |
+| Fedora, openSUSE | [`.rpm`](https://github.com/Spillebulle/Windup/releases/download/v0.4.5/windup-0.4.5-1.x86_64.rpm) | |
+| Arch, CachyOS, EndeavourOS, Manjaro | [`.pkg.tar.zst`](https://github.com/Spillebulle/Windup/releases/download/v0.4.5/windup-bin-0.4.5-1-x86_64.pkg.tar.zst) | |
+| Any other Linux | [AppImage](https://github.com/Spillebulle/Windup/releases/download/v0.4.5/Windup-0.4.5-x86_64.AppImage) | |
+| Linux, no package | [`.tar.gz`](https://github.com/Spillebulle/Windup/releases/download/v0.4.5/windup-0.4.5-x86_64-unknown-linux-gnu.tar.gz) | |
 
 The installer asks Windows for permission once, installs for everyone on the
 PC, adds Windup to the Start menu and starts it. Uninstall it from Settings,
@@ -47,8 +47,8 @@ You need Windows 10 or 11 and a GPU with Direct3D 12 or Vulkan, which is
 essentially any machine from the last ten years.
 
 On Linux, install the package for your distribution (`sudo apt install
-./windup_0.4.4_amd64.deb`, `sudo dnf install ./windup-0.4.4-1.x86_64.rpm`,
-`sudo pacman -U windup-bin-0.4.4-1-x86_64.pkg.tar.zst`) and start Windup from
+./windup_0.4.5_amd64.deb`, `sudo dnf install ./windup-0.4.5-1.x86_64.rpm`,
+`sudo pacman -U windup-bin-0.4.5-1-x86_64.pkg.tar.zst`) and start Windup from
 the app menu. Each of the three packages also adds the
 [Spillebulle package archive](https://spillebulle.github.io/packages/), so
 Windup updates with the rest of the system (`sudo apt upgrade`,
@@ -150,7 +150,7 @@ cargo build --release      # target/release/windup(.exe)
 
 Rust 1.90 or newer. On Linux, `sh packaging/linux/dependencies.sh` installs
 the system libraries on Debian and Ubuntu; elsewhere you need the development
-packages for libxkbcommon, Wayland, X11 and libxdo.
+packages for libxkbcommon, Wayland and X11.
 
 ## Licence
 

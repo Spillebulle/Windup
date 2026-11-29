@@ -47,6 +47,11 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="0.4.5" date="2026-11-29">
+      <description>
+        <p>The Linux packages no longer ask for libxdo, so the .rpm installs on Fedora 45 again.</p>
+      </description>
+    </release>
     <release version="0.4.4" date="2026-11-02">
       <description>
         <p>Pictures in the clipboard popup and the Steps review stay inside their rounded corners, and the popup no longer squashes them.</p>
