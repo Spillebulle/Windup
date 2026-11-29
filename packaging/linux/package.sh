@@ -65,17 +65,21 @@ done
 APP_ID=io.github.spillebulle.windup
 
 # Linked, so in the ELF's NEEDED list: libxkbcommon (keyboard input on the
-# popup), libxdo (X11 paste, through enigo) and libpipewire (recording on KDE
+# popup) and libpipewire (recording on KDE
 # and GNOME; Debian 13 and Ubuntu 24.04 name its package -0t64, older ones
 # -0). Dlopened, so invisible to any
 # scan: the Wayland and X11 client libraries winit opens, and the Vulkan
 # loader wgpu opens. A package missing the dlopened ones would install
 # cleanly and then fail to open a window.
-DEB_DEPENDS="libc6, libgcc-s1, libxkbcommon0, libxdo3, libpipewire-0.3-0t64 | libpipewire-0.3-0, libwayland-client0, libx11-6, libxcursor1, libxrandr2, libxi6, libvulkan1"
+# libxdo is not here and must not come back: enigo pastes on X11 through
+# x11rb, which speaks the protocol itself, so nothing links it. Asking for
+# libxdo.so.3 anyway made the .rpm uninstallable on Fedora 45, which ships
+# libxdo.so.4, and blocked the whole house archive.
+DEB_DEPENDS="libc6, libgcc-s1, libxkbcommon0, libpipewire-0.3-0t64 | libpipewire-0.3-0, libwayland-client0, libx11-6, libxcursor1, libxrandr2, libxi6, libvulkan1"
 # By soname, not package name, so one .rpm installs on Fedora and openSUSE
 # alike (they name the same libraries differently).
-RPM_SONAMES="libxkbcommon.so.0 libxdo.so.3 libpipewire-0.3.so.0 libwayland-client.so.0 libX11.so.6 libXcursor.so.1 libXrandr.so.2 libXi.so.6 libvulkan.so.1"
-PACMAN_DEPENDS="'glibc' 'gcc-libs' 'libxkbcommon' 'xdotool' 'libpipewire' 'wayland' 'libx11' 'libxcursor' 'libxrandr' 'libxi' 'vulkan-icd-loader'"
+RPM_SONAMES="libxkbcommon.so.0 libpipewire-0.3.so.0 libwayland-client.so.0 libX11.so.6 libXcursor.so.1 libXrandr.so.2 libXi.so.6 libvulkan.so.1"
+PACMAN_DEPENDS="'glibc' 'gcc-libs' 'libxkbcommon' 'libpipewire' 'wayland' 'libx11' 'libxcursor' 'libxrandr' 'libxi' 'vulkan-icd-loader'"
 
 DESCRIPTION_SHORT="Clipboard history and plain-text paste behind a hotkey"
 
