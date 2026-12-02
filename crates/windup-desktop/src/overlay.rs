@@ -431,9 +431,7 @@ impl WindupApp {
         }
         self.config.save();
         if settings {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
-            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            self.show_window(ctx);
         } else {
             self.overlay.finishing = outcome;
         }

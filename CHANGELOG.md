@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- On Windows, "Launch at login" works. Windup starts in the notification area when you sign in, without opening its window; the setting used to be saved and nothing more. If it was already on, start Windup once after updating.
+- On Windows, the settings button on the capture bar opens the window when Windup is in the notification area.
+- On X11, turning "Launch at login" on or off takes effect at once instead of the next time Windup starts.
+
 ## 0.4.5
 
 - The Linux packages no longer ask for libxdo, which Windup stopped using some time ago. Fedora 45 ships a newer libxdo than the one asked for, so the `.rpm` could not be installed there, and Windup and the other Spillebulle applications stopped receiving updates through apt, dnf and pacman.

@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(target_os = "windows")]
+mod autostart;
 mod capture;
 mod cursor;
 mod hotkey;
@@ -33,6 +35,9 @@ struct Startup {
     /// Only the settings window: a child of the Linux background process,
     /// which owns the clipboard, the hotkeys and the history file.
     settings_only: bool,
+    /// Started at sign-in (`--background`): only the tray icon shows.
+    #[cfg(target_os = "windows")]
+    in_tray: bool,
     /// The single-instance socket, already bound.
     #[cfg(target_os = "linux")]
     listener: Option<std::os::unix::net::UnixListener>,
@@ -50,9 +55,15 @@ struct WindupApp {
     /// The settings window, to cloak it when it is closed to the background.
     #[cfg(target_os = "windows")]
     main_hwnd: isize,
+    /// Started in the tray, and the window still has to be taken out of the
+    /// taskbar, which waits for eframe to have shown it (see `stay_in_tray`).
+    #[cfg(target_os = "windows")]
+    in_tray: bool,
     /// Quit was chosen: a close ends the app even with "Run in background".
     quitting: bool,
     applied_bindings: Vec<(windup_core::Shortcut, windup_core::hotkeys::Action)>,
+    /// "Launch at login" as the system last had it.
+    applied_launch: bool,
     /// The recording's keys as last bound (live only while one runs).
     applied_recording: Vec<(windup_core::Shortcut, windup_core::hotkeys::Action)>,
     settings_only: bool,
@@ -249,12 +260,22 @@ impl WindupApp {
             let ctx = cc.egui_ctx.clone();
             tray::Tray::start(move || ctx.request_repaint())
         };
+        #[cfg(target_os = "windows")]
+        {
+            autostart::sync(config.launch_at_login);
+            if startup.in_tray {
+                tray::cloak(main_hwnd, true);
+            }
+        }
         Self {
             #[cfg(target_os = "windows")]
             tray,
             #[cfg(target_os = "windows")]
             main_hwnd,
+            #[cfg(target_os = "windows")]
+            in_tray: startup.in_tray,
             quitting: false,
+            applied_launch: config.launch_at_login,
             config,
             settings_view: SettingsView {
                 hotkey_hint: hotkey_hint(plan, startup.settings_only),
@@ -287,6 +308,35 @@ impl WindupApp {
             watching_atomic,
             app_icon,
             last_icon_colors: Some((initial_palette.accent, initial_palette.accent_ink)),
+        }
+    }
+
+    /// Brings the settings window up, from the tray too.
+    pub(crate) fn show_window(&mut self, ctx: &egui::Context) {
+        #[cfg(target_os = "windows")]
+        {
+            self.in_tray = false;
+            tray::conceal(self.main_hwnd, false);
+        }
+        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+    }
+
+    /// Started with `--background`: the window was cloaked before it was
+    /// ever shown, but eframe shows it after the first frame whatever it was
+    /// told, and winit writes the window styles anew as it does. So the
+    /// taskbar style waits for the frame after that.
+    #[cfg(target_os = "windows")]
+    fn stay_in_tray(&mut self, ctx: &egui::Context) {
+        if !self.in_tray {
+            return;
+        }
+        if tray::shown(self.main_hwnd) {
+            self.in_tray = false;
+            tray::conceal(self.main_hwnd, true);
+        } else {
+            ctx.request_repaint();
         }
     }
 
@@ -513,6 +563,9 @@ impl eframe::App for WindupApp {
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        #[cfg(target_os = "windows")]
+        self.stay_in_tray(ctx);
+
         // Sync config atomics with live settings
         self.max_items_atomic
             .store(self.config.clipboard.max_items, Ordering::Relaxed);
@@ -560,6 +613,15 @@ impl eframe::App for WindupApp {
             linux::ipc::hand_over(&exe);
         }
 
+        // The settings-only window leaves this to the background process.
+        if !self.settings_only && self.config.launch_at_login != self.applied_launch {
+            self.applied_launch = self.config.launch_at_login;
+            #[cfg(target_os = "windows")]
+            autostart::changed(self.applied_launch);
+            #[cfg(target_os = "linux")]
+            linux::autostart::sync(self.applied_launch);
+        }
+
         let wanted = windup_core::hotkeys::bindings(&self.config);
         let wanted_recording = session_keys(&self.config);
         if wanted != self.applied_bindings || wanted_recording != self.applied_recording {
@@ -574,12 +636,7 @@ impl eframe::App for WindupApp {
         #[cfg(target_os = "windows")]
         while let Some(event) = self.tray.as_ref().and_then(|t| t.try_recv()) {
             match event {
-                tray::TrayEvent::Show => {
-                    tray::conceal(self.main_hwnd, false);
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
-                }
+                tray::TrayEvent::Show => self.show_window(ctx),
                 tray::TrayEvent::Quit => {
                     self.quitting = true;
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -646,11 +703,7 @@ impl eframe::App for WindupApp {
                         self.stop_steps();
                     }
                 }
-                HotkeyEvent::Show => {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
-                }
+                HotkeyEvent::Show => self.show_window(ctx),
                 HotkeyEvent::Reload => self.config = Config::load(),
             }
         }
@@ -1150,9 +1203,12 @@ fn main() -> eframe::Result<()> {
     let Some(startup) = linux_startup() else {
         return Ok(());
     };
+    #[cfg(target_os = "windows")]
+    let in_tray = windup_core::ipc::parse_args(std::env::args().skip(1))
+        == windup_core::ipc::Launch::Background;
     // One Windup at a time: two would both read and write the history.
     #[cfg(target_os = "windows")]
-    if !windows_first_instance() {
+    if !windows_first_instance(in_tray) {
         return Ok(());
     }
     // Segment folders a Windup that died while recording left behind.
@@ -1169,10 +1225,14 @@ fn main() -> eframe::Result<()> {
             Plan::OTHER
         },
         settings_only: false,
+        #[cfg(target_os = "windows")]
+        in_tray,
     };
     #[cfg(target_os = "linux")]
     let start_hidden = startup.listener.is_some() && LAUNCHED_IN_BACKGROUND.get() == Some(&true);
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "windows")]
+    let start_hidden = in_tray;
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     let start_hidden = false;
 
     let config = Config::load();
@@ -1188,6 +1248,8 @@ fn main() -> eframe::Result<()> {
             .with_inner_size([960.0, 620.0])
             .with_min_inner_size([720.0, 480.0])
             .with_visible(!start_hidden)
+            // Cloaked in the tray, it must not take the keyboard either.
+            .with_active(!(cfg!(target_os = "windows") && start_hidden))
             .with_transparent(true),
         ..Default::default()
     };
@@ -1201,9 +1263,9 @@ fn main() -> eframe::Result<()> {
 
 /// Whether this is the only Windup of this user's session. Another one has
 /// its window brought up instead (restored if minimised), and this launch
-/// ends. The mutex is held, never closed, for as long as the process runs.
+/// ends; a `quiet` launch (at sign-in) only ends. The mutex is held, never closed, for as long as the process runs.
 #[cfg(target_os = "windows")]
-fn windows_first_instance() -> bool {
+fn windows_first_instance(quiet: bool) -> bool {
     use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM};
     use windows_sys::Win32::System::Threading::{CreateMutexW, GetCurrentProcessId};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -1222,6 +1284,9 @@ fn windows_first_instance() -> bool {
     };
     if first {
         return true;
+    }
+    if quiet {
+        return false;
     }
     log::info!("Windup is already running; showing its window");
     if tray::show_running() {

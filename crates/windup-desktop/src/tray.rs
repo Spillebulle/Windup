@@ -24,8 +24,8 @@ use windows_sys::Win32::UI::Shell::{
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW,
     FindWindowW, GWL_EXSTYLE, GetCursorPos, GetMessageW, GetSystemMetrics, GetWindowLongPtrW,
-    GetWindowThreadProcessId, HICON, IMAGE_ICON, LR_DEFAULTCOLOR, LoadIconW, LoadImageW,
-    MF_SEPARATOR, MF_STRING, MSG, PostMessageW, RegisterClassW, RegisterWindowMessageW,
+    GetWindowThreadProcessId, HICON, IMAGE_ICON, IsWindowVisible, LR_DEFAULTCOLOR, LoadIconW,
+    LoadImageW, MF_SEPARATOR, MF_STRING, MSG, PostMessageW, RegisterClassW, RegisterWindowMessageW,
     SM_CXSMICON, SM_CYSMICON, SW_HIDE, SW_SHOWNA, SetForegroundWindow, SetWindowLongPtrW,
     ShowWindow, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WM_APP,
     WM_COMMAND, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WNDCLASSW, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
@@ -112,44 +112,55 @@ pub fn show_running() -> bool {
     }
 }
 
+/// Cloaks the window, or undoes that: "visible" to the system, not drawn.
+pub fn cloak(hwnd: isize, on: bool) {
+    let on: i32 = on.into();
+    // SAFETY: FFI on our own window; `on` outlives the call.
+    unsafe {
+        DwmSetWindowAttribute(
+            hwnd as HWND,
+            DWMWA_CLOAK as u32,
+            &on as *const i32 as *const _,
+            4,
+        );
+    }
+}
+
+/// Whether the window has been shown (cloaked or not).
+pub fn shown(hwnd: isize) -> bool {
+    // SAFETY: FFI; any handle is allowed.
+    unsafe { IsWindowVisible(hwnd as HWND) != 0 }
+}
+
 /// Cloaks the main window and takes it out of the taskbar and Alt+Tab, or
 /// undoes that. It keeps painting either way.
 pub fn conceal(hwnd: isize, hidden: bool) {
-    let hwnd = hwnd as HWND;
-    if hwnd.is_null() {
+    if hwnd == 0 {
         return;
     }
-    let cloak: i32 = hidden.into();
+    if hidden {
+        cloak(hwnd, true);
+    }
     // SAFETY: FFI on our own window from its own thread.
     unsafe {
-        if hidden {
-            DwmSetWindowAttribute(
-                hwnd,
-                DWMWA_CLOAK as u32,
-                &cloak as *const i32 as *const _,
-                4,
-            );
-        }
-        // The taskbar looks at the style when a window is shown, so hide,
-        // restyle, show again (without activating it). Cloaked, none of it
-        // is seen.
-        ShowWindow(hwnd, SW_HIDE);
+        let hwnd = hwnd as HWND;
         let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
-        let ex = if hidden {
+        let wanted = if hidden {
             (ex | WS_EX_TOOLWINDOW) & !WS_EX_APPWINDOW
         } else {
             ex & !WS_EX_TOOLWINDOW
         };
-        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex as isize);
-        ShowWindow(hwnd, SW_SHOWNA);
-        if !hidden {
-            DwmSetWindowAttribute(
-                hwnd,
-                DWMWA_CLOAK as u32,
-                &cloak as *const i32 as *const _,
-                4,
-            );
+        // The taskbar looks at the style when a window is shown, so hide,
+        // restyle, show again (without activating it). Cloaked, none of it
+        // is seen; a window already as wanted is left alone.
+        if wanted != ex {
+            ShowWindow(hwnd, SW_HIDE);
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, wanted as isize);
+            ShowWindow(hwnd, SW_SHOWNA);
         }
+    }
+    if !hidden {
+        cloak(hwnd, false);
     }
 }
 

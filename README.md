@@ -106,9 +106,6 @@ you; [`docs/linux.md`](docs/linux.md) says how.
 
 ## What is not there yet
 
-- **No tray icon, and no start at sign-in on Windows.** Both settings are
-  saved; on Linux "Launch at login" works, on Windows neither does yet. Start
-  it from the Start menu.
 - **Unsigned.** The installer and program are not code-signed.
 - **On Linux, a shortcut to bind.** Except on X11 and on desktops with the
   GlobalShortcuts portal (KDE Plasma, GNOME 48 and newer, Hyprland), Super+V
