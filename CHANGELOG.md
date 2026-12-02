@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- On Windows, Windup updates itself. It asks once whether it may look for new versions on GitHub; after that it checks a few times a day, tells you from the notification area when there is one, and "Update now" downloads it, installs it and starts Windup again. Windows still asks for permission, and an update waits for a capture or recording to be over.
+- The General settings have an Updates section with the switch and "Check now". A copy that was unpacked rather than installed is shown the download page instead.
+
 ## 0.4.6
 
 - On Windows, "Launch at login" works. Windup starts in the notification area when you sign in, without opening its window; the setting used to be saved and nothing more. If it was already on, start Windup once after updating.

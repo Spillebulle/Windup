@@ -302,6 +302,8 @@ pub struct Config {
     pub video: VideoConfig,
     #[serde(default)]
     pub steps: StepsConfig,
+    #[serde(default)]
+    pub updates: crate::update::UpdateConfig,
 }
 
 impl Default for Config {
@@ -318,6 +320,7 @@ impl Default for Config {
             screenshot: ScreenshotConfig::default(),
             video: VideoConfig::default(),
             steps: StepsConfig::default(),
+            updates: crate::update::UpdateConfig::default(),
         }
     }
 }
@@ -486,7 +489,13 @@ impl Config {
     }
 
     pub fn restore_defaults(&mut self) {
-        *self = Self::default();
+        // Whether Windup may ask GitHub is an answer, not a preference with a
+        // default to go back to.
+        let updates = std::mem::take(&mut self.updates);
+        *self = Self {
+            updates,
+            ..Self::default()
+        };
         self.save();
     }
 }

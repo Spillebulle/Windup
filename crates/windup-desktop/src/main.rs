@@ -16,6 +16,8 @@ mod setup;
 mod steps;
 #[cfg(target_os = "windows")]
 mod tray;
+#[cfg(target_os = "windows")]
+mod update;
 mod video;
 
 use eframe::egui;
@@ -59,6 +61,8 @@ struct WindupApp {
     /// taskbar, which waits for eframe to have shown it (see `stay_in_tray`).
     #[cfg(target_os = "windows")]
     in_tray: bool,
+    #[cfg(target_os = "windows")]
+    updater: update::Updater,
     /// Quit was chosen: a close ends the app even with "Run in background".
     quitting: bool,
     applied_bindings: Vec<(windup_core::Shortcut, windup_core::hotkeys::Action)>,
@@ -274,6 +278,8 @@ impl WindupApp {
             main_hwnd,
             #[cfg(target_os = "windows")]
             in_tray: startup.in_tray,
+            #[cfg(target_os = "windows")]
+            updater: update::Updater::new(&config.updates),
             quitting: false,
             applied_launch: config.launch_at_login,
             config,
@@ -437,9 +443,53 @@ impl WindupApp {
         }
     }
 
+    /// Moves updating along, and hands the settings what they show of it.
+    #[cfg(target_os = "windows")]
+    fn sync_updates(&mut self, ctx: &egui::Context) {
+        let in_use = self.popup_open
+            || self.overlay.busy()
+            || self.rec.live.busy()
+            || self.rec.steps_busy()
+            || self.review.is_some();
+        let before = self.config.updates.clone();
+        let event = self.updater.poll(ctx, &mut self.config.updates, in_use);
+        if self.config.updates != before {
+            self.config.save();
+        }
+        match event {
+            Some(update::Event::Tell(version)) => tray::tell(
+                &format!("Windup {version} is available"),
+                "Click here to open Windup and update.",
+            ),
+            Some(update::Event::Quit) => {
+                self.quitting = true;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+            None => {}
+        }
+        let facts = self.settings_view.update.get_or_insert_default();
+        facts.state = self.updater.state.clone();
+        facts.installed = self.updater.installed;
+    }
+
     /// Runs what a settings pane asked for.
-    fn settings_action(&mut self, action: windup_ui::SettingsAction) {
+    #[cfg_attr(not(target_os = "windows"), allow(unused_variables))]
+    fn settings_action(&mut self, ctx: &egui::Context, action: windup_ui::SettingsAction) {
         match action {
+            #[cfg(target_os = "windows")]
+            windup_ui::SettingsAction::CheckForUpdate => {
+                self.updater.check(ctx, &mut self.config.updates);
+                self.config.save();
+            }
+            #[cfg(target_os = "windows")]
+            windup_ui::SettingsAction::InstallUpdate => self.updater.install(ctx),
+            #[cfg(target_os = "windows")]
+            windup_ui::SettingsAction::CancelUpdate => self.updater.cancel(),
+            // Never offered: `SettingsView::update` stays `None`.
+            #[cfg(not(target_os = "windows"))]
+            windup_ui::SettingsAction::CheckForUpdate
+            | windup_ui::SettingsAction::InstallUpdate
+            | windup_ui::SettingsAction::CancelUpdate => {}
             windup_ui::SettingsAction::JoinInputGroup => {
                 if self.steps_pane.setup.is_some() {
                     return;
@@ -565,6 +615,8 @@ impl eframe::App for WindupApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         #[cfg(target_os = "windows")]
         self.stay_in_tray(ctx);
+        #[cfg(target_os = "windows")]
+        self.sync_updates(ctx);
 
         // Sync config atomics with live settings
         self.max_items_atomic
@@ -754,7 +806,7 @@ impl eframe::App for WindupApp {
             })
             .inner;
         if let Some(action) = action {
-            self.settings_action(action);
+            self.settings_action(ctx, action);
         }
 
         // -------------------------------------------------------------

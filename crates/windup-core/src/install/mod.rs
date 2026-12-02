@@ -121,6 +121,8 @@ pub enum Step {
     /// Waiting for the Install button. Setup was double-clicked; nothing goes
     /// onto the machine until the person says so.
     Ready,
+    /// An update, waiting for the Windup that started it to be gone.
+    Closing,
     /// The UAC consent prompt is up, or about to be.
     AskingPermission,
     /// msiexec is running.
@@ -140,6 +142,7 @@ impl Step {
     pub fn label(&self) -> String {
         match self {
             Self::Ready => "Windup will be installed for everyone on this PC.".to_string(),
+            Self::Closing => "Waiting for Windup to close...".to_string(),
             Self::AskingPermission => "Asking Windows for permission to install...".to_string(),
             Self::Installing => "Installing...".to_string(),
             Self::Starting => "Starting Windup...".to_string(),
@@ -162,7 +165,7 @@ impl Step {
     /// because it reports nothing; the bar draws an empty track.
     pub fn progress(&self) -> Option<f32> {
         match self {
-            Self::Ready => Some(0.0),
+            Self::Ready | Self::Closing => Some(0.0),
             Self::AskingPermission => Some(0.25),
             Self::Installing | Self::Failed(_) => None,
             Self::Starting => Some(0.95),
@@ -271,7 +274,12 @@ mod tests {
 
     #[test]
     fn a_working_step_holds_the_window_and_claims_no_progress_it_cannot_see() {
-        for step in [Step::AskingPermission, Step::Installing, Step::Starting] {
+        for step in [
+            Step::Closing,
+            Step::AskingPermission,
+            Step::Installing,
+            Step::Starting,
+        ] {
             assert!(step.holds_work(), "{step:?}");
         }
         for step in [

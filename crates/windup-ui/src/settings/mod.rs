@@ -8,6 +8,7 @@ pub mod overview;
 pub mod paste_plain_cfg;
 pub mod screenshot_cfg;
 pub mod steps_cfg;
+pub mod updates;
 pub mod video_cfg;
 
 use crate::icons::Icon;
@@ -16,6 +17,7 @@ use egui::{Rect, Stroke, Ui, pos2, vec2};
 use windup_core::Config;
 
 pub use steps_cfg::{ClickSetup, StepsFacts};
+pub use updates::UpdateFacts;
 pub use video_cfg::VideoFacts;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -144,6 +146,12 @@ impl EscCaution {
 pub enum SettingsAction {
     /// Add this user to the input group, so clicks can be read on Wayland.
     JoinInputGroup,
+    /// Ask GitHub for the newest version now.
+    CheckForUpdate,
+    /// Download the version on offer and install it.
+    InstallUpdate,
+    /// Stop the download.
+    CancelUpdate,
 }
 
 pub struct SettingsView {
@@ -159,6 +167,9 @@ pub struct SettingsView {
     pub steps: StepsFacts,
     /// Where the one-time click setup stands, which the desktop updates.
     pub click_setup: ClickSetup,
+    /// Where updating stands. `None` where the system does it (Linux), and
+    /// nothing is said about it then.
+    pub update: Option<UpdateFacts>,
 }
 
 impl Default for SettingsView {
@@ -170,6 +181,7 @@ impl Default for SettingsView {
             video: VideoFacts::default(),
             steps: StepsFacts::default(),
             click_setup: ClickSetup::Idle,
+            update: None,
         }
     }
 }
@@ -331,6 +343,9 @@ impl SettingsView {
         mode: Mode,
     ) -> Option<SettingsAction> {
         let mut action = None;
+        if let Some(facts) = &mut self.update {
+            action = updates::banner(ui, config, p, facts);
+        }
         // Page header (§9: 15px title + blurb)
         ui.horizontal(|ui| {
             ui.add_space(metrics::PAD_PANEL * 2.0);
@@ -376,6 +391,9 @@ impl SettingsView {
                             }
                             SettingsPane::General => {
                                 general::render(ui, config, p, mode);
+                                if let Some(facts) = &self.update {
+                                    action = updates::section(ui, config, p, facts).or(action);
+                                }
                             }
                             SettingsPane::ClipboardHistory => {
                                 clipboard_cfg::render(ui, config, p);
@@ -401,7 +419,7 @@ impl SettingsView {
                                 );
                             }
                             SettingsPane::Steps => {
-                                action = steps_cfg::render(
+                                let asked = steps_cfg::render(
                                     ui,
                                     config,
                                     p,
@@ -410,6 +428,7 @@ impl SettingsView {
                                     &self.steps,
                                     &self.click_setup,
                                 );
+                                action = asked.or(action);
                             }
                         }
                     });

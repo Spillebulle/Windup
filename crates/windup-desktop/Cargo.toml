@@ -82,6 +82,9 @@ windows-sys = { version = "0.61", features = [
 ] }
 # The settings window's HWND, to cloak it when it closes to the tray.
 raw-window-handle = "0.6"
+# The update check and download. Windows' own TLS: rustls would need a C
+# compiler for the cross-compiled ARM64 build.
+ureq = { version = "3.3", default-features = false, features = ["native-tls"] }
 
 # Computer sound (WASAPI loopback) and the microphone on Windows.
 [target.'cfg(windows)'.dependencies.cpal]

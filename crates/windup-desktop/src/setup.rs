@@ -7,6 +7,10 @@
 //! directory, opens Windup's own window, and on Install runs msiexec silently
 //! and elevated, then starts the installed Windup and closes.
 //!
+//! Started by an update (`--update <pid>`, see `update.rs`) it waits for that
+//! Windup to be gone and installs without waiting for the button. If that
+//! fails, the old version, still in place, is started again.
+//!
 //! Only Windows ships a setup executable. The non-Windows twins below exist so
 //! the crate compiles everywhere; they report that this route is Windows-only.
 
@@ -47,14 +51,19 @@ pub fn run() -> eframe::Result<()> {
         Box::new(move |cc| {
             install_fonts(&cc.egui_ctx);
             apply_theme(&cc.egui_ctx, palette, Mode::Dark);
-            Ok(Box::new(Setup {
+            let mut setup = Setup {
                 step,
                 package,
                 version,
                 palette,
                 news: None,
                 log: None,
-            }))
+            };
+            let updating = windup_core::update::updating_pid(std::env::args());
+            if updating.is_some() {
+                setup.begin(updating);
+            }
+            Ok(Box::new(setup))
         }),
     )
 }
@@ -95,27 +104,44 @@ struct Setup {
 }
 
 impl Setup {
-    fn begin(&mut self) {
+    /// `updating`: the Windup to wait for first.
+    fn begin(&mut self, updating: Option<u32>) {
         let Some(package) = self.package.clone() else {
             return;
         };
         let (tx, rx) = channel();
         self.news = Some(rx);
-        self.step = Step::AskingPermission;
+        self.step = if updating.is_some() {
+            Step::Closing
+        } else {
+            Step::AskingPermission
+        };
         // On a thread, so the window keeps painting for as long as msiexec
         // takes.
         std::thread::spawn(move || {
             let command = Command::for_package(&package);
             let running = tx.clone();
-            let result = elevated_msiexec(&command, &move || {
-                let _ = running.send(Step::Installing);
+            let installed = installed_path(std::env::var("ProgramFiles").ok().as_deref());
+            let result = updating.map_or(Ok(()), wait_for_exit).and_then(|()| {
+                let _ = tx.send(Step::AskingPermission);
+                elevated_msiexec(&command, &move || {
+                    let _ = running.send(Step::Installing);
+                })
             });
             if let Err(why) = result {
+                // The update closed Windup; its shortcuts come back with it.
+                if updating.is_some()
+                    && let Some(exe) = &installed
+                    && let Err(e) = std::process::Command::new(exe).arg("--background").spawn()
+                {
+                    log::warn!("could not start {} again: {e}", exe.display());
+                }
                 let _ = tx.send(Step::Failed(why));
                 return;
             }
+            let _ = std::fs::remove_file(&package);
             let _ = tx.send(Step::Starting);
-            let started = installed_path(std::env::var("ProgramFiles").ok().as_deref())
+            let started = installed
                 .ok_or_else(|| "Program Files is not set".to_string())
                 .and_then(|exe| {
                     std::process::Command::new(&exe)
@@ -182,7 +208,7 @@ impl eframe::App for Setup {
             .show(ctx, |ui| {
                 match windup_ui::setup::show(ui, &p, &self.step, &self.version, self.log.as_deref())
                 {
-                    Some(SetupAction::Install) => self.begin(),
+                    Some(SetupAction::Install) => self.begin(None),
                     Some(SetupAction::Close) => {
                         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                     }
@@ -190,6 +216,35 @@ impl eframe::App for Setup {
                 }
             });
     }
+}
+
+/// Waits for the Windup that started this update to end.
+#[cfg(target_os = "windows")]
+fn wait_for_exit(pid: u32) -> Result<(), String> {
+    use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
+    };
+    const PATIENCE_MS: u32 = 60_000;
+    // SAFETY: the handle is checked, and closed once.
+    unsafe {
+        let process = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
+        if process.is_null() {
+            // Gone already.
+            return Ok(());
+        }
+        let waited = WaitForSingleObject(process, PATIENCE_MS);
+        CloseHandle(process);
+        if waited != WAIT_OBJECT_0 {
+            return Err("Windup did not close, so it was not updated.".to_string());
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "windows"))]
+fn wait_for_exit(_pid: u32) -> Result<(), String> {
+    Ok(())
 }
 
 /// Run msiexec elevated and wait for it.

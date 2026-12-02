@@ -16,7 +16,7 @@ pub use icons::Icon;
 pub use popup::{FocusedButton, PopupAction, PopupView};
 pub use settings::{
     ClickSetup, ESC_NO_BAR, ESC_ONLY_ON_BAR, EscCaution, HotkeyHint, SettingsAction, SettingsView,
-    StepsFacts, VideoFacts,
+    StepsFacts, UpdateFacts, VideoFacts,
 };
 pub use theme::{Mode, Palette, apply_theme, install_fonts, metrics, strong, text};
 pub use themelib::CustomTheme;

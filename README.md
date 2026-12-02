@@ -43,6 +43,10 @@ PC, adds Windup to the Start menu and starts it. Uninstall it from Settings,
 Apps. The files are not signed yet, so SmartScreen may warn the first time;
 choose More info, then Run anyway.
 
+Once installed, Windup can keep itself up to date: it asks once whether it may
+look for new versions on GitHub, tells you when there is one, and installs it
+when you choose Update now.
+
 You need Windows 10 or 11 and a GPU with Direct3D 12 or Vulkan, which is
 essentially any machine from the last ten years.
 
@@ -107,6 +111,9 @@ you; [`docs/linux.md`](docs/linux.md) says how.
 ## What is not there yet
 
 - **Unsigned.** The installer and program are not code-signed.
+- **Updates from inside Windup only for the Windows installer.** On Linux the
+  packages update with the system; the AppImage, the `.zip` and the `.tar.gz`
+  are replaced by hand.
 - **On Linux, a shortcut to bind.** Except on X11 and on desktops with the
   GlobalShortcuts portal (KDE Plasma, GNOME 48 and newer, Hyprland), Super+V
   is bound by hand once; see [`docs/linux.md`](docs/linux.md).

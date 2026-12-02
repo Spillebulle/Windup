@@ -9,6 +9,7 @@ pub mod placement;
 pub mod shortcut;
 pub mod steps;
 pub mod tool;
+pub mod update;
 pub mod video;
 
 pub use clipboard::{ClipboardContent, ClipboardEntry, ClipboardHistory, ClipboardMonitor};

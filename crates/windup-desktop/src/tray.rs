@@ -19,7 +19,8 @@ use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAK, DwmSetWindowAttribute};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Shell::{
-    NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW, Shell_NotifyIconW,
+    NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_RESPECT_QUIET_TIME, NIIF_USER, NIM_ADD,
+    NIM_DELETE, NIM_MODIFY, NIN_BALLOONUSERCLICK, NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DispatchMessageW,
@@ -109,6 +110,29 @@ pub fn show_running() -> bool {
         // Let it take the foreground, which this launch has.
         windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(pid);
         PostMessageW(hwnd, WM_SHOW_RUNNING, 0, 0) != 0
+    }
+}
+
+/// A notification from the icon. Clicking it brings the window up.
+pub fn tell(title: &str, text: &str) {
+    let Some(&hwnd) = TRAY_HWND.get() else {
+        return;
+    };
+    let mut data = icon_data(hwnd as HWND);
+    data.uFlags = NIF_INFO;
+    data.dwInfoFlags = NIIF_USER | NIIF_RESPECT_QUIET_TIME;
+    // Both stay NUL-terminated: the last element is never written.
+    fn copy(to: &mut [u16], from: &str) {
+        let room = to.len() - 1;
+        for (slot, c) in to[..room].iter_mut().zip(from.encode_utf16()) {
+            *slot = c;
+        }
+    }
+    copy(&mut data.szInfoTitle, title);
+    copy(&mut data.szInfo, text);
+    // SAFETY: `data` is filled in and outlives the call.
+    if unsafe { Shell_NotifyIconW(NIM_MODIFY, &data) } == 0 {
+        log::warn!("tray: the notification could not be shown");
     }
 }
 
@@ -267,7 +291,7 @@ fn taskbar_created() -> u32 {
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match msg {
         WM_TRAY => match lparam as u32 {
-            WM_LBUTTONUP => send(TrayEvent::Show),
+            WM_LBUTTONUP | NIN_BALLOONUSERCLICK => send(TrayEvent::Show),
             WM_RBUTTONUP => match menu(hwnd) {
                 MENU_OPEN => send(TrayEvent::Show),
                 MENU_QUIT => send(TrayEvent::Quit),
