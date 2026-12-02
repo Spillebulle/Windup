@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.7
 
 - On Windows, Windup updates itself. It asks once whether it may look for new versions on GitHub; after that it checks a few times a day, tells you from the notification area when there is one, and "Update now" downloads it, installs it and starts Windup again. Windows still asks for permission, and an update waits for a capture or recording to be over.
 - The General settings have an Updates section with the switch and "Check now". A copy that was unpacked rather than installed is shown the download page instead.
