@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.6
 
 - On Windows, "Launch at login" works. Windup starts in the notification area when you sign in, without opening its window; the setting used to be saved and nothing more. If it was already on, start Windup once after updating.
 - On Windows, the settings button on the capture bar opens the window when Windup is in the notification area.

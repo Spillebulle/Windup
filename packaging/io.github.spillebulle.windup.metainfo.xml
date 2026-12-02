@@ -47,6 +47,11 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="0.4.6" date="2026-12-02">
+      <description>
+        <p>Launch at login works on Windows and starts Windup in the notification area. On X11 the setting takes effect at once.</p>
+      </description>
+    </release>
     <release version="0.4.5" date="2026-11-29">
       <description>
         <p>The Linux packages no longer ask for libxdo, so the .rpm installs on Fedora 45 again.</p>
