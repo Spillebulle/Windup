@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.9
+
+- New: a colour picker. Press Win+Shift+C (Super+Shift+C on Linux) and a magnifier follows the pointer, showing the colour under it with its hex and RGB values. Click to copy it, or press Esc to leave. It copies hex unless you choose RGB, HSL, HSV, CMYK or OKLCH in the settings.
+- On Windows, the capture bar, the colour picker and the clipboard popup open much faster, also while other programs keep the PC busy. Their windows are now kept ready instead of being made when you press the shortcut, which uses some more memory.
+- On Windows, the magnifier keeps up with the pointer. With several monitors it used to trail far behind.
+- On Windows, Windup uses less of the processor while it waits in the notification area.
+
 ## 0.4.8
 
 - The outline round the area stays while you record it, so you can see what is in the picture. It sits just outside the area, is never in the recording, and clicks go through it. A side that lies along the edge of the screen has no line, and GNOME does not allow one.

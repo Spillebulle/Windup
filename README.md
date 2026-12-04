@@ -12,31 +12,31 @@
 
 <p align="center">
   Clipboard history at your cursor · plain-text paste · screenshots with an
-  editor · screen recording · step-by-step guides · one settings window · runs
-  in the background
+  editor · screen recording · step-by-step guides · a colour picker · one
+  settings window · runs in the background
 </p>
 
-> **Early days.** Six tools work, on Windows and on Linux: clipboard history,
-> plain-text paste, two ways to take a screenshot, screen recording and
-> step-by-step guides. [What is not there yet](#what-is-not-there-yet) is honest about the
+> **Early days.** Seven tools work, on Windows and on Linux: clipboard history,
+> plain-text paste, two ways to take a screenshot, screen recording,
+> step-by-step guides and a colour picker. [What is not there yet](#what-is-not-there-yet) is honest about the
 > rest.
 
 ## Install
 
-**Windup 0.4.8.** Take the installer for your PC, or browse the
+**Windup 0.4.9.** Take the installer for your PC, or browse the
 [release itself](https://github.com/Spillebulle/Windup/releases/latest) for the
 notes.
 
 | | x64 | ARM64 |
 |---|---|---|
-| Windows | [Installer](https://github.com/Spillebulle/Windup/releases/download/v0.4.8/windup-setup-0.4.8-x64.exe) | [Installer](https://github.com/Spillebulle/Windup/releases/download/v0.4.8/windup-setup-0.4.8-arm64.exe) |
-| Windows, `.msi` to deploy | [`.msi`](https://github.com/Spillebulle/Windup/releases/download/v0.4.8/windup-0.4.8-x64.msi) | [`.msi`](https://github.com/Spillebulle/Windup/releases/download/v0.4.8/windup-0.4.8-arm64.msi) |
-| Windows, no installer | [`.zip`](https://github.com/Spillebulle/Windup/releases/download/v0.4.8/windup-0.4.8-x86_64-pc-windows-msvc.zip) | [`.zip`](https://github.com/Spillebulle/Windup/releases/download/v0.4.8/windup-0.4.8-aarch64-pc-windows-msvc.zip) |
-| Debian, Ubuntu, Mint, Pop!\_OS | [`.deb`](https://github.com/Spillebulle/Windup/releases/download/v0.4.8/windup_0.4.8_amd64.deb) | |
-| Fedora, openSUSE | [`.rpm`](https://github.com/Spillebulle/Windup/releases/download/v0.4.8/windup-0.4.8-1.x86_64.rpm) | |
-| Arch, CachyOS, EndeavourOS, Manjaro | [`.pkg.tar.zst`](https://github.com/Spillebulle/Windup/releases/download/v0.4.8/windup-bin-0.4.8-1-x86_64.pkg.tar.zst) | |
-| Any other Linux | [AppImage](https://github.com/Spillebulle/Windup/releases/download/v0.4.8/Windup-0.4.8-x86_64.AppImage) | |
-| Linux, no package | [`.tar.gz`](https://github.com/Spillebulle/Windup/releases/download/v0.4.8/windup-0.4.8-x86_64-unknown-linux-gnu.tar.gz) | |
+| Windows | [Installer](https://github.com/Spillebulle/Windup/releases/download/v0.4.9/windup-setup-0.4.9-x64.exe) | [Installer](https://github.com/Spillebulle/Windup/releases/download/v0.4.9/windup-setup-0.4.9-arm64.exe) |
+| Windows, `.msi` to deploy | [`.msi`](https://github.com/Spillebulle/Windup/releases/download/v0.4.9/windup-0.4.9-x64.msi) | [`.msi`](https://github.com/Spillebulle/Windup/releases/download/v0.4.9/windup-0.4.9-arm64.msi) |
+| Windows, no installer | [`.zip`](https://github.com/Spillebulle/Windup/releases/download/v0.4.9/windup-0.4.9-x86_64-pc-windows-msvc.zip) | [`.zip`](https://github.com/Spillebulle/Windup/releases/download/v0.4.9/windup-0.4.9-aarch64-pc-windows-msvc.zip) |
+| Debian, Ubuntu, Mint, Pop!\_OS | [`.deb`](https://github.com/Spillebulle/Windup/releases/download/v0.4.9/windup_0.4.9_amd64.deb) | |
+| Fedora, openSUSE | [`.rpm`](https://github.com/Spillebulle/Windup/releases/download/v0.4.9/windup-0.4.9-1.x86_64.rpm) | |
+| Arch, CachyOS, EndeavourOS, Manjaro | [`.pkg.tar.zst`](https://github.com/Spillebulle/Windup/releases/download/v0.4.9/windup-bin-0.4.9-1-x86_64.pkg.tar.zst) | |
+| Any other Linux | [AppImage](https://github.com/Spillebulle/Windup/releases/download/v0.4.9/Windup-0.4.9-x86_64.AppImage) | |
+| Linux, no package | [`.tar.gz`](https://github.com/Spillebulle/Windup/releases/download/v0.4.9/windup-0.4.9-x86_64-unknown-linux-gnu.tar.gz) | |
 
 The installer asks Windows for permission once, installs for everyone on the
 PC, adds Windup to the Start menu and starts it. Uninstall it from Settings,
@@ -51,8 +51,8 @@ You need Windows 10 or 11 and a GPU with Direct3D 12 or Vulkan, which is
 essentially any machine from the last ten years.
 
 On Linux, install the package for your distribution (`sudo apt install
-./windup_0.4.8_amd64.deb`, `sudo dnf install ./windup-0.4.8-1.x86_64.rpm`,
-`sudo pacman -U windup-bin-0.4.8-1-x86_64.pkg.tar.zst`) and start Windup from
+./windup_0.4.9_amd64.deb`, `sudo dnf install ./windup-0.4.9-1.x86_64.rpm`,
+`sudo pacman -U windup-bin-0.4.9-1-x86_64.pkg.tar.zst`) and start Windup from
 the app menu. Each of the three packages also adds the
 [Spillebulle package archive](https://spillebulle.github.io/packages/), so
 Windup updates with the rest of the system (`sudo apt upgrade`,
@@ -108,6 +108,14 @@ or just the numbered pictures, to Documents, Windup. Esc throws the steps
 away. On Wayland, clicks need a one-time setup, which the packages do for
 you; [`docs/linux.md`](docs/linux.md) says how.
 
+## Colour picker
+
+Press Win+Shift+C (Super+Shift+C) and a magnifier follows the pointer, with
+the colour under its crosshair as a swatch, in hex and in RGB. Click to copy
+it, Esc to leave. It is copied as hex, such as `#D42B48`, unless the settings
+say RGB, HSL, HSV, CMYK or OKLCH; the magnifier then shows that one too. The
+CMYK figures are a plain conversion, without a print profile.
+
 ## What is not there yet
 
 - **Unsigned.** The installer and program are not code-signed.
@@ -134,11 +142,12 @@ you; [`docs/linux.md`](docs/linux.md) says how.
 | Win+Shift+P, Super+Shift+P | Pause or resume a recording, or Steps |
 | Win+Shift+G, Super+Shift+G | Start recording steps, or stop and review them |
 | Win+Shift+X, Super+Shift+X | Take a step by hand |
+| Win+Shift+C, Super+Shift+C | Pick a colour from the screen |
 | Type | Search the history |
 | Up, Down | Move through the history |
 | Enter | Paste the selected entry |
 | Delete | Remove the selected entry |
-| Esc | Close the popup, or cancel a recording or Steps |
+| Esc | Close the popup or the colour picker, or cancel a recording or Steps |
 
 Every tool can be switched off in the settings window, and every shortcut
 changed there. Where a Linux desktop keeps the keys to itself, they live in
