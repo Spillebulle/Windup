@@ -47,6 +47,11 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="0.4.8" date="2026-12-04">
+      <description>
+        <p>Recording works again where the system has FFmpeg 9.1, and the outline round the area stays while it is recorded.</p>
+      </description>
+    </release>
     <release version="0.4.7" date="2026-12-02">
       <description>
         <p>On Windows, Windup can look for new versions and install them itself. Nothing changes on Linux, where the packages update with the system.</p>
