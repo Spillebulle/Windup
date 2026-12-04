@@ -3,6 +3,8 @@
 # GPL, not LGPL, because the recorder needs libx264 and the hardware encoders.
 # To update: pick a newer autobuild-* release, replace the three lines and the
 # tag, and recompute each sum with sha256sum on the downloaded file.
+# 9.1 refuses `-thread_queue_size` before an input, which core's video/command.rs
+# writes: take it out there before moving to 9.x.
 tag autobuild-2026-02-28-12-59
 win64 https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-02-28-12-59/ffmpeg-n8.0.1-66-g27b8d1a017-win64-gpl-8.0.zip e1f9fc491ef1969e666cfe36ec1d6c02b53baf49df800d5256eda10c942b1251
 winarm64 https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-02-28-12-59/ffmpeg-n8.0.1-66-g27b8d1a017-winarm64-gpl-8.0.zip 283b8d375423e86528d63a9b70e9bca3ea243872c3c1427db7088ea0690b253a

@@ -60,10 +60,10 @@ struct Cached {
     probe: Probe,
 }
 
-/// Where ffmpeg is, trying in this order: `WINDUP_FFMPEG`, beside the exe,
-/// `<exe>/../lib/windup/ffmpeg` (the Linux packages), and in debug builds the
-/// `PATH`, so a developer needs no download. A release never picks up
-/// whatever ffmpeg the user happens to have, whose encoders we have not tried.
+/// Where ffmpeg is, trying in this order: `WINDUP_FFMPEG`, the bundled one
+/// (`bundled`), and in debug builds the `PATH`, so a developer needs no
+/// download. A release never picks up whatever ffmpeg the user happens to
+/// have, whose encoders and options we have not tried.
 pub(crate) fn locate() -> Option<PathBuf> {
     if let Some(p) = std::env::var_os("WINDUP_FFMPEG").map(PathBuf::from)
         && p.is_file()
@@ -72,19 +72,9 @@ pub(crate) fn locate() -> Option<PathBuf> {
     }
     if let Ok(exe) = std::env::current_exe()
         && let Some(dir) = exe.parent()
+        && let Some(p) = bundled(dir, Path::is_file)
     {
-        for name in ["ffmpeg.exe", "ffmpeg"] {
-            let p = dir.join(name);
-            if p.is_file() {
-                return Some(p);
-            }
-        }
-        if let Some(up) = dir.parent() {
-            let p = up.join("lib").join("windup").join("ffmpeg");
-            if p.is_file() {
-                return Some(p);
-            }
-        }
+        return Some(p);
     }
     #[cfg(debug_assertions)]
     {
@@ -92,6 +82,22 @@ pub(crate) fn locate() -> Option<PathBuf> {
     }
     #[cfg(not(debug_assertions))]
     None
+}
+
+/// The ffmpeg that came with the Windup in `dir`: `../lib/windup/ffmpeg` (the
+/// Linux packages), else beside the exe (Windows, the archives, a build).
+///
+/// In that order, because a package puts `windup` in `/usr/bin`, where the
+/// ffmpeg beside it is the distribution's. Arch's 9.1 refused our arguments
+/// and no recording started.
+fn bundled(dir: &Path, is_file: impl Fn(&Path) -> bool) -> Option<PathBuf> {
+    let packaged = dir
+        .parent()
+        .map(|up| up.join("lib").join("windup").join("ffmpeg"));
+    packaged
+        .into_iter()
+        .chain(["ffmpeg.exe", "ffmpeg"].map(|name| dir.join(name)))
+        .find(|p| is_file(p))
 }
 
 #[cfg(debug_assertions)]
@@ -334,6 +340,31 @@ pub(crate) fn encoders_test() -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn found(dir: &str, files: &[&str]) -> Option<PathBuf> {
+        bundled(Path::new(dir), |p| files.iter().any(|f| Path::new(f) == p))
+    }
+
+    #[test]
+    fn a_package_uses_its_own_ffmpeg_and_not_the_systems() {
+        let own = "/usr/lib/windup/ffmpeg";
+        assert_eq!(
+            found("/usr/bin", &["/usr/bin/ffmpeg", own]),
+            Some(PathBuf::from(own))
+        );
+    }
+
+    #[test]
+    fn an_unpacked_archive_uses_the_ffmpeg_beside_it() {
+        for name in ["ffmpeg", "ffmpeg.exe"] {
+            let beside = format!("/opt/windup/{name}");
+            assert_eq!(
+                found("/opt/windup", &[&beside]),
+                Some(PathBuf::from(&beside))
+            );
+        }
+        assert_eq!(found("/opt/windup", &[]), None);
+    }
 
     #[test]
     fn a_probe_that_panics_ends_as_one_that_found_nothing() {

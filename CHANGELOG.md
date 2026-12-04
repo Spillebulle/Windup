@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- On Linux, recording works again where the system has its own FFmpeg. The installed packages used that one instead of the FFmpeg that comes with Windup, and with FFmpeg 9.1, now in Arch and CachyOS, every recording stopped at once with "Recording stopped because the encoder failed."
+
 ## 0.4.7
 
 - On Windows, Windup updates itself. It asks once whether it may look for new versions on GitHub; after that it checks a few times a day, tells you from the notification area when there is one, and "Update now" downloads it, installs it and starts Windup again. Windows still asks for permission, and an update waits for a capture or recording to be over.
