@@ -150,6 +150,24 @@ pub fn cloak(hwnd: isize, on: bool) {
     }
 }
 
+/// Whether [`cloak`] has the window hidden now.
+pub fn cloaked(hwnd: isize) -> bool {
+    use windows_sys::Win32::Graphics::Dwm::{
+        DWM_CLOAKED_APP, DWMWA_CLOAKED, DwmGetWindowAttribute,
+    };
+    let mut why = 0u32;
+    // SAFETY: FFI; any handle is allowed, and `why` outlives the call.
+    let hr = unsafe {
+        DwmGetWindowAttribute(
+            hwnd as HWND,
+            DWMWA_CLOAKED as u32,
+            (&mut why as *mut u32).cast(),
+            4,
+        )
+    };
+    hr == 0 && why & DWM_CLOAKED_APP != 0
+}
+
 /// Whether the window has been shown (cloaked or not).
 pub fn shown(hwnd: isize) -> bool {
     // SAFETY: FFI; any handle is allowed.

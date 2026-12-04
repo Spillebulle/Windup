@@ -3,6 +3,7 @@
 
 pub mod capture_cfg;
 pub mod clipboard_cfg;
+pub mod colour_picker_cfg;
 pub mod general;
 pub mod overview;
 pub mod paste_plain_cfg;
@@ -31,10 +32,11 @@ pub enum SettingsPane {
     Screenshot,
     Video,
     Steps,
+    ColourPicker,
 }
 
 impl SettingsPane {
-    pub const ALL: [SettingsPane; 8] = [
+    pub const ALL: [SettingsPane; 9] = [
         SettingsPane::Overview,
         SettingsPane::General,
         SettingsPane::ClipboardHistory,
@@ -43,6 +45,7 @@ impl SettingsPane {
         SettingsPane::Screenshot,
         SettingsPane::Video,
         SettingsPane::Steps,
+        SettingsPane::ColourPicker,
     ];
 
     pub fn label(self) -> &'static str {
@@ -55,6 +58,7 @@ impl SettingsPane {
             SettingsPane::Screenshot => "Screenshot",
             SettingsPane::Video => "Video",
             SettingsPane::Steps => "Steps",
+            SettingsPane::ColourPicker => "Colour picker",
         }
     }
 
@@ -68,6 +72,7 @@ impl SettingsPane {
             SettingsPane::Screenshot => Icon::SquareDashed,
             SettingsPane::Video => Icon::Video,
             SettingsPane::Steps => Icon::Footprints,
+            SettingsPane::ColourPicker => Icon::Pipette,
         }
     }
 
@@ -83,6 +88,7 @@ impl SettingsPane {
             SettingsPane::Screenshot => "The instant screenshot, file names and the editor's keys.",
             SettingsPane::Video => "Screen recording, its formats and shortcuts.",
             SettingsPane::Steps => "Step-by-step guides, their markers and exports.",
+            SettingsPane::ColourPicker => "Colours from the screen, and how they are copied.",
         }
     }
 }
@@ -430,6 +436,9 @@ impl SettingsView {
                                 );
                                 action = asked.or(action);
                             }
+                            SettingsPane::ColourPicker => {
+                                colour_picker_cfg::render(ui, config, p, mode, self.hotkey_hint);
+                            }
                         }
                     });
             });
@@ -486,6 +495,16 @@ fn version_line(ui: &mut Ui, p: &Palette) {
 mod tests {
     use super::*;
 
+    /// Tests must never reach the settings of whoever runs them: every file
+    /// Windup keeps is under these two folders. See `test-dirs` in
+    /// windup-core's Cargo.toml.
+    #[test]
+    fn tests_never_use_the_real_settings() {
+        let temp = std::env::temp_dir();
+        assert!(Config::config_dir().unwrap().starts_with(&temp));
+        assert!(Config::cache_dir().unwrap().starts_with(&temp));
+    }
+
     #[test]
     fn the_capture_panes_are_listed_with_a_label_and_a_blurb() {
         for pane in [
@@ -493,6 +512,7 @@ mod tests {
             SettingsPane::Screenshot,
             SettingsPane::Video,
             SettingsPane::Steps,
+            SettingsPane::ColourPicker,
         ] {
             assert!(SettingsPane::ALL.contains(&pane), "{pane:?}");
             assert!(!pane.label().is_empty());

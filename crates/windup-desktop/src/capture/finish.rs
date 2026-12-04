@@ -9,7 +9,7 @@ use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use windup_core::capture::output;
 use windup_core::capture::session::{CaptureMode, Outcome, Purpose, Session};
-use windup_core::config::{ScreenshotConfig, StepsConfig, VideoConfig};
+use windup_core::config::{Config, ScreenshotConfig, StepsConfig, VideoConfig};
 
 /// How many taken names a save steps past before it gives up.
 pub(crate) const SAVE_TRIES: usize = 16;
@@ -17,21 +17,30 @@ pub(crate) const SAVE_TRIES: usize = 16;
 /// The notice's text when the picture would not go on the clipboard.
 pub(crate) const COPY_FAILED: &str = "The screenshot could not be copied to the clipboard.";
 
+/// The same for a picked colour.
+pub(crate) const COLOUR_COPY_FAILED: &str = "The colour could not be copied to the clipboard.";
+
 /// What an outcome asks for: (copy, save).
 pub(crate) fn wants(outcome: &Outcome) -> (bool, bool) {
     match outcome {
         Outcome::Copy(_) => (true, false),
         Outcome::Save(_) => (false, true),
         Outcome::CopyAndSave(_) => (true, true),
-        Outcome::Record { .. } | Outcome::Steps { .. } | Outcome::StepDone(_) | Outcome::Cancel => {
-            (false, false)
-        }
+        Outcome::Record { .. }
+        | Outcome::Steps { .. }
+        | Outcome::StepDone(_)
+        | Outcome::Colour(_)
+        | Outcome::Cancel => (false, false),
     }
 }
 
 /// What the next capture starts with: this one's target, colour and sizes.
-/// The editor on a step's picture has no target of its own to remember.
+/// The editor on a step's picture has no target of its own to remember, and
+/// the colour picker nothing at all.
 pub(crate) fn remember(cfg: &mut ScreenshotConfig, session: &Session) {
+    if session.purpose == Purpose::PickColour {
+        return;
+    }
     if session.purpose == Purpose::Capture {
         cfg.last_target = session.target_of(CaptureMode::Screenshot);
     }
@@ -118,6 +127,22 @@ pub(crate) fn save_image(img: &RgbaImage, cfg: &ScreenshotConfig) -> Result<Path
     })
 }
 
+/// Gives what `outcome` carries to where it goes, on every host: a picked
+/// colour to the clipboard as the settings write it, a picture as
+/// [`deliver`] does. The text for the notice when any part failed.
+pub(crate) fn hand_over(
+    outcome: Outcome,
+    config: &Config,
+    copy_image: impl FnOnce(RgbaImage) -> bool,
+    copy_text: impl FnOnce(&str) -> bool,
+) -> Option<String> {
+    if let Outcome::Colour(rgb) = outcome {
+        let text = config.colour_picker.format.text(rgb);
+        return (!copy_text(&text)).then(|| COLOUR_COPY_FAILED.to_owned());
+    }
+    deliver(outcome, &config.screenshot, copy_image)
+}
+
 /// Saves and copies the picture `outcome` carries, as it asks. `copy` puts a
 /// picture on the host's clipboard and says whether it took. The text for
 /// the notice when any part failed, one line per failure.
@@ -130,9 +155,11 @@ pub(crate) fn deliver(
     let img = match outcome {
         Outcome::Copy(img) | Outcome::Save(img) | Outcome::CopyAndSave(img) => img,
         // A step's picture goes back to its step, not to the clipboard.
-        Outcome::Record { .. } | Outcome::Steps { .. } | Outcome::StepDone(_) | Outcome::Cancel => {
-            return None;
-        }
+        Outcome::Record { .. }
+        | Outcome::Steps { .. }
+        | Outcome::StepDone(_)
+        | Outcome::Colour(_)
+        | Outcome::Cancel => return None,
     };
     let mut errors = Vec::new();
     if want_save {
@@ -200,6 +227,16 @@ mod tests {
 
     fn files(dir: &Path) -> usize {
         std::fs::read_dir(dir).map_or(0, |d| d.count())
+    }
+
+    /// Tests must never reach the settings of whoever runs them: every file
+    /// Windup keeps is under these two folders. See `test-dirs` in
+    /// windup-core's Cargo.toml.
+    #[test]
+    fn tests_never_use_the_real_settings() {
+        let temp = std::env::temp_dir();
+        assert!(Config::config_dir().unwrap().starts_with(&temp));
+        assert!(Config::cache_dir().unwrap().starts_with(&temp));
     }
 
     #[test]
@@ -274,6 +311,63 @@ mod tests {
         });
         assert_eq!(e, None);
         assert!(!called);
+    }
+
+    #[test]
+    fn a_picked_colour_is_copied_as_the_settings_write_it() {
+        use windup_core::colour::ColourFormat;
+        let mut config = Config::default();
+        for (format, want) in [
+            (ColourFormat::Hex, "#D42B48"),
+            (ColourFormat::Rgb, "rgb(212, 43, 72)"),
+            (ColourFormat::Cmyk, "cmyk(0%, 80%, 66%, 17%)"),
+        ] {
+            config.colour_picker.format = format;
+            let mut copied = None;
+            let e = hand_over(
+                Outcome::Colour([212, 43, 72]),
+                &config,
+                |_| panic!("no picture"),
+                |t| {
+                    copied = Some(t.to_owned());
+                    true
+                },
+            );
+            assert_eq!(e, None);
+            assert_eq!(copied.as_deref(), Some(want));
+        }
+        let e = hand_over(
+            Outcome::Colour([0, 0, 0]),
+            &config,
+            |_| panic!("no picture"),
+            |_| false,
+        );
+        assert_eq!(e.as_deref(), Some(COLOUR_COPY_FAILED));
+        // A picture still goes the picture's way.
+        let e = hand_over(
+            Outcome::Copy(RgbaImage::new(1, 1)),
+            &config,
+            |_| true,
+            |_| panic!("no text"),
+        );
+        assert_eq!(e, None);
+    }
+
+    #[test]
+    fn the_colour_picker_leaves_the_screenshot_settings_alone() {
+        let mut cfg = ScreenshotConfig {
+            last_target: TargetKind::Window,
+            colour: [1, 2, 3, 255],
+            sizes: ToolSizes {
+                pen: 9.0,
+                ..ToolSizes::default()
+            },
+            ..ScreenshotConfig::default()
+        };
+        let before = serde_json::to_value(&cfg).unwrap();
+        let s = Session::pick_colour(DesktopShot { monitors: vec![] }, Default::default());
+        remember(&mut cfg, &s);
+        assert_eq!(serde_json::to_value(&cfg).unwrap(), before);
     }
 
     #[test]

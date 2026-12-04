@@ -134,6 +134,18 @@ impl MonitorShot {
     pub fn px_per_unit(&self) -> f32 {
         self.image.width() as f32 / self.layout.w
     }
+
+    /// The image pixel at desktop position `(x, y)`, kept on the image: the
+    /// one place that says which pixel the pointer is on, for the pipette,
+    /// the colour picker and the middle of the loupe alike.
+    pub fn pixel_at(&self, x: f32, y: f32) -> (u32, u32) {
+        let ppu = self.px_per_unit();
+        // A float cast saturates, so a position before the edge is 0.
+        (
+            (((x - self.layout.x) * ppu) as u32).min(self.image.width().saturating_sub(1)),
+            (((y - self.layout.y) * ppu) as u32).min(self.image.height().saturating_sub(1)),
+        )
+    }
 }
 
 pub struct DesktopShot {

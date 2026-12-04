@@ -21,6 +21,7 @@ use crate::theme::{Palette, metrics, shadow, text};
 use egui::epaint::RectShape;
 use egui::{Align2, Color32, ColorImage, FontId, Painter, Pos2, Rect, Stroke, Vec2, pos2, vec2};
 use image::RgbaImage;
+use windup_core::colour::ColourFormat;
 
 /// How many image pixels across the grid is: the loupe's side over the zoom,
 /// rounded **up to an odd number**, so there is a middle texel and the mark
@@ -33,6 +34,56 @@ const fn odd_ceil(v: f32) -> u32 {
     let n = v as u32;
     let n = if (n as f32) < v { n + 1 } else { n };
     if n % 2 == 0 { n + 1 } else { n }
+}
+
+/// The same for the colour picker's bigger grid.
+pub const PICK_CELLS: u32 = odd_ceil(metrics::PICK_LOUPE / metrics::LOUPE_ZOOM);
+
+/// What the colour picker's tile shows: the colour a click would pick, as a
+/// swatch and in words.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tile {
+    pub rgb: [u8; 3],
+    format: ColourFormat,
+}
+
+impl Tile {
+    /// `format` is what a click copies.
+    pub fn new(rgb: [u8; 3], format: ColourFormat) -> Self {
+        Self { rgb, format }
+    }
+
+    /// The notations shown: hex and RGB always, and the one a click copies
+    /// when it is neither.
+    fn shown(format: ColourFormat) -> impl Iterator<Item = ColourFormat> {
+        let own = !matches!(format, ColourFormat::Hex | ColourFormat::Rgb);
+        [ColourFormat::Hex, ColourFormat::Rgb]
+            .into_iter()
+            .chain(own.then_some(format))
+    }
+
+    /// Each line, and whether it is what a click copies.
+    pub fn lines(&self) -> Vec<(String, bool)> {
+        Self::shown(self.format)
+            .map(|f| (f.text(self.rgb), f == self.format))
+            .collect()
+    }
+
+    /// The tile's height: the swatch with two lines beside it, and a line
+    /// of its own below for a third.
+    fn height(format: ColourFormat) -> f32 {
+        let extra = Self::shown(format).count().saturating_sub(2) as f32;
+        let gap = if extra > 0.0 { metrics::S1 } else { 0.0 };
+        metrics::S2 * 2.0 + metrics::PICK_SWATCH + gap + extra * metrics::PICK_LINE
+    }
+}
+
+/// The colour picker's loupe, grid, tile and caption, in points.
+pub fn pick_size(format: ColourFormat) -> Vec2 {
+    vec2(
+        metrics::PICK_LOUPE,
+        metrics::PICK_LOUPE + Tile::height(format) + metrics::LOUPE_CAPTION,
+    )
 }
 
 /// The whole loupe, grid and caption, in points.
@@ -199,7 +250,9 @@ impl Patch {
 
 /// Paints the loupe at `centre` (from [`place`]): the grid from `texture`
 /// (the [`Patch`] uploaded with nearest filtering), a hairline grid, the
-/// crosshair on the middle texel and the pointer's position underneath.
+/// crosshair on the middle texel and the pointer's position underneath. With
+/// a `tile` it is the colour picker's: bigger ([`pick_size`]), `texture` being
+/// [`PICK_CELLS`] across, and the tile between the grid and the position.
 ///
 /// The box is a floating thing (radius 8, `shadow::menu`, `popover` and
 /// `line-popover`, §5); the crosshair and grid are marks over the user's
@@ -211,8 +264,13 @@ pub fn paint(
     centre: Pos2,
     texture: egui::TextureId,
     position: &str,
+    tile: Option<&Tile>,
 ) {
-    let outer = Rect::from_center_size(centre, size());
+    let (size, side, cells) = match tile {
+        Some(t) => (pick_size(t.format), metrics::PICK_LOUPE, PICK_CELLS),
+        None => (size(), metrics::LOUPE, CELLS),
+    };
+    let outer = Rect::from_center_size(centre, size);
     let radius = metrics::RADIUS_CARD;
     painter.add(shadow::menu(mode).as_shape(outer, radius));
     painter.rect_filled(outer, radius, p.popover);
@@ -220,10 +278,10 @@ pub fn paint(
     // The grid: CELLS texels at LOUPE_ZOOM points each, centred on the box so
     // the middle texel is in the middle, and clipped by it. The texture's uv
     // is widened to the part of the grid the box shows.
-    let grid = Rect::from_min_size(outer.min, Vec2::splat(metrics::LOUPE));
+    let grid = Rect::from_min_size(outer.min, Vec2::splat(side));
     let cell = metrics::LOUPE_ZOOM;
-    let span = CELLS as f32 * cell;
-    let inset = (span - metrics::LOUPE) / 2.0 / span;
+    let span = cells as f32 * cell;
+    let inset = (span - side) / 2.0 / span;
     let uv = Rect::from_min_max(pos2(inset, inset), pos2(1.0 - inset, 1.0 - inset));
     let top = egui::CornerRadius {
         nw: radius as u8,
@@ -239,7 +297,7 @@ pub fn paint(
     let first = grid.center() - Vec2::splat(span / 2.0);
     let clip = painter.with_clip_rect(grid);
     let hairline = Stroke::new(metrics::HAIRLINE, grid_ink);
-    for i in 0..=CELLS {
+    for i in 0..=cells {
         let o = first + Vec2::splat(i as f32 * cell);
         clip.line_segment([pos2(o.x, grid.top()), pos2(o.x, grid.bottom())], hairline);
         clip.line_segment([pos2(grid.left(), o.y), pos2(grid.right(), o.y)], hairline);
@@ -265,8 +323,15 @@ pub fn paint(
         clip.rect_stroke(mid, 0.0, Stroke::new(width, ink), egui::StrokeKind::Middle);
     }
 
+    if let Some(t) = tile {
+        paint_tile(painter, p, grid.left_bottom(), side, t);
+    }
+
     // The caption: the pointer's position, mono, text-dim.
-    let caption = Rect::from_min_max(pos2(outer.left(), grid.bottom()), outer.max);
+    let caption = Rect::from_min_max(
+        pos2(outer.left(), outer.bottom() - metrics::LOUPE_CAPTION),
+        outer.max,
+    );
     painter.line_segment(
         [caption.left_top(), caption.right_top()],
         Stroke::new(metrics::HAIRLINE, p.line_popover),
@@ -284,6 +349,41 @@ pub fn paint(
         Stroke::new(metrics::HAIRLINE, p.line_popover),
         egui::StrokeKind::Inside,
     );
+}
+
+/// The tile, `width` wide, from its top left corner. The line a click copies
+/// is the strong one.
+fn paint_tile(painter: &Painter, p: &Palette, at: Pos2, width: f32, tile: &Tile) {
+    painter.line_segment(
+        [at, at + vec2(width, 0.0)],
+        Stroke::new(metrics::HAIRLINE, p.line_popover),
+    );
+    let swatch = Rect::from_min_size(
+        at + Vec2::splat(metrics::S2),
+        Vec2::splat(metrics::PICK_SWATCH),
+    );
+    let [r, g, b] = tile.rgb;
+    painter.rect_filled(swatch, metrics::RADIUS_TIGHT, Color32::from_rgb(r, g, b));
+    painter.rect_stroke(
+        swatch,
+        metrics::RADIUS_TIGHT,
+        Stroke::new(metrics::HAIRLINE, p.line_popover),
+        egui::StrokeKind::Inside,
+    );
+    for (i, (line, copied)) in tile.lines().into_iter().enumerate() {
+        let (x, top) = if i < 2 {
+            (swatch.right() + metrics::S2, swatch.top())
+        } else {
+            (swatch.left(), swatch.top() + metrics::S1)
+        };
+        painter.text(
+            pos2(x, top + (i as f32 + 0.5) * metrics::PICK_LINE),
+            Align2::LEFT_CENTER,
+            line,
+            FontId::monospace(text::TINY),
+            if copied { p.text_strong } else { p.text_dim },
+        );
+    }
 }
 
 #[cfg(test)]
@@ -307,6 +407,98 @@ mod tests {
         assert_eq!(odd_ceil(14.0), 15);
         assert_eq!(odd_ceil(13.0), 13);
         assert_eq!(odd_ceil(12.5), 13);
+    }
+
+    #[test]
+    fn the_pickers_grid_is_whole_texels_with_one_in_the_middle() {
+        assert_eq!(PICK_CELLS % 2, 1);
+        assert_eq!(PICK_CELLS as f32 * metrics::LOUPE_ZOOM, metrics::PICK_LOUPE);
+        assert_eq!(metrics::PICK_LINE * 2.0, metrics::PICK_SWATCH);
+    }
+
+    #[test]
+    fn the_tile_shows_hex_and_rgb_and_what_a_click_copies() {
+        let lines = |f| Tile::new([212, 43, 72], f).lines();
+        let line = |s: &str, copied| (s.to_owned(), copied);
+        assert_eq!(
+            lines(ColourFormat::Hex),
+            [line("#D42B48", true), line("rgb(212, 43, 72)", false)]
+        );
+        assert_eq!(
+            lines(ColourFormat::Rgb),
+            [line("#D42B48", false), line("rgb(212, 43, 72)", true)]
+        );
+        assert_eq!(
+            lines(ColourFormat::Cmyk),
+            [
+                line("#D42B48", false),
+                line("rgb(212, 43, 72)", false),
+                line("cmyk(0%, 80%, 66%, 17%)", true)
+            ]
+        );
+        // The box grows by the line.
+        let (two, three) = (pick_size(ColourFormat::Rgb), pick_size(ColourFormat::Hsl));
+        assert_eq!(three.y - two.y, metrics::S1 + metrics::PICK_LINE);
+        assert_eq!(three.x, two.x);
+    }
+
+    /// The longest text of each notation stays inside the box, measured in
+    /// the font it is drawn in.
+    #[test]
+    fn every_notation_fits_the_tile() {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            let painter = ctx.layer_painter(egui::LayerId::background());
+            let width = |s: String| {
+                painter
+                    .layout_no_wrap(s, FontId::monospace(text::TINY), Color32::WHITE)
+                    .size()
+                    .x
+            };
+            for format in ColourFormat::ALL {
+                let longest = (0..=255u8)
+                    .step_by(3)
+                    .flat_map(|r| (0..=255u8).step_by(15).map(move |g| (r, g)))
+                    .flat_map(|(r, g)| (0..=255u8).step_by(15).map(move |b| [r, g, b]))
+                    .map(|c| format.text(c))
+                    .max_by_key(String::len)
+                    .expect("colours");
+                let left = match format {
+                    ColourFormat::Hex | ColourFormat::Rgb => {
+                        2.0 * metrics::S2 + metrics::PICK_SWATCH
+                    }
+                    _ => metrics::S2,
+                };
+                let right = left + width(longest.clone());
+                assert!(
+                    right <= metrics::PICK_LOUPE - metrics::HAIRLINE,
+                    "{longest}: {right}"
+                );
+            }
+        });
+    }
+
+    #[test]
+    fn the_bigger_box_is_placed_by_its_own_size() {
+        // Room above for the screenshot's loupe, not for the picker's.
+        let h = pick_size(ColourFormat::Oklch) / 2.0;
+        let pointer = vec2(640.0, 2.0 * half().y + C + 10.0);
+        assert!(place(pointer, VIEW, half()).expect("room").y < pointer.y);
+        assert_eq!(
+            place(pointer, VIEW, h).expect("room"),
+            pointer + vec2(0.0, h.y + C)
+        );
+        // And in every corner of a small screen it is there, off the pointer.
+        for corner in [
+            vec2(0.0, 0.0),
+            vec2(1279.0, 0.0),
+            vec2(0.0, 799.0),
+            vec2(1279.0, 799.0),
+        ] {
+            let at = place(corner, VIEW, h).expect("a corner still gets one");
+            assert!(VIEW.holds(at, h) && clearance(at, corner, h) >= C - 1e-3);
+        }
     }
 
     #[test]

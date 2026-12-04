@@ -34,6 +34,7 @@ pub fn render(ui: &mut Ui, config: &mut Config, p: &Palette) {
                         ToolId::Screenshot => Icon::SquareDashed,
                         ToolId::Video => Icon::Video,
                         ToolId::Steps => Icon::Footprints,
+                        ToolId::ColourPicker => Icon::Pipette,
                     };
                     let (icon_rect, _) =
                         ui.allocate_exact_size(vec2(22.0, 22.0), egui::Sense::hover());

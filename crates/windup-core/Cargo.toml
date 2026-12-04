@@ -6,6 +6,12 @@ rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 
+[features]
+# Puts the settings, history, themes and caches in a temporary folder. Only the
+# dev-dependencies of the other crates turn it on, so their tests and examples
+# cannot write the real ones; core's own tests have it through cfg(test).
+test-dirs = []
+
 [dependencies]
 serde = { workspace = true }
 serde_json = { workspace = true }

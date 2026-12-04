@@ -8,6 +8,9 @@
 //! the step's picture stands in for the frozen monitor, and the edits go
 //! back into its file.
 //!
+//! The Colour picker is the same overlay again, with a session that only
+//! picks ([`Session::pick_colour`]).
+//!
 //! The Wayland hosts never come here: they have no eframe viewports to put
 //! an overlay in. Their capture is `linux::capture`, with the overlay on the
 //! Wayland thread. Both hand the outcome to `capture::finish`.
@@ -44,6 +47,76 @@ pub(crate) struct Overlay {
     /// once they are off the screen.
     finishing: Option<Outcome>,
     notice: Option<Notice>,
+    /// The next capture's windows, kept ready and hidden. Windows only.
+    ready: Vec<Ready>,
+    /// When the monitors were last compared with `ready`.
+    #[cfg(target_os = "windows")]
+    ready_checked: Option<std::time::Instant>,
+}
+
+/// A capture window made before it is needed. Making one, and its surface,
+/// takes 50 ms on an idle machine and most of a second on a busy one, for each
+/// monitor; showing one that exists takes neither.
+struct Ready {
+    surface: Surface,
+    /// Passes it has been drawn in, hidden.
+    passes: u32,
+}
+
+/// Passes after which a ready window has been placed and has its size.
+const READY_PASSES: u32 = 3;
+/// How often the monitors are looked at for a change.
+#[cfg(target_os = "windows")]
+const READY_CHECK: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// The frame a capture on `wanted` starts with: the one that shows its windows
+/// when all of them are `ready` (layout and passes), else the first, which
+/// makes and places them.
+fn first_frame(ready: &[(DRect, u32)], wanted: &[DRect]) -> u32 {
+    let same = ready.len() == wanted.len()
+        && ready
+            .iter()
+            .zip(wanted)
+            .all(|((layout, passes), w)| layout == w && *passes >= READY_PASSES);
+    u32::from(same)
+}
+
+/// `0..n` with `focus` moved to the front.
+fn focus_first(n: usize, focus: usize) -> impl Iterator<Item = usize> {
+    std::iter::once(focus)
+        .filter(move |f| *f < n)
+        .chain((0..n).filter(move |i| *i != focus))
+}
+
+/// What every frame of a capture window is built with. `active` must not
+/// change while the window lives: egui makes a new one if it does.
+fn capture_builder(
+    surface: &Surface,
+    icon: std::sync::Arc<egui::IconData>,
+    active: bool,
+    visible: bool,
+) -> egui::ViewportBuilder {
+    let rect = points_rect(surface.layout, surface.ppp);
+    egui::ViewportBuilder::default()
+        .with_title(surface.title.clone())
+        .with_icon(icon)
+        .with_decorations(false)
+        .with_resizable(false)
+        .with_always_on_top()
+        .with_taskbar(false)
+        .with_active(active)
+        .with_visible(visible)
+        .with_position(rect.min)
+        .with_inner_size(rect.size())
+}
+
+/// Forgets the pointer and the keys a hidden window last saw, or the next
+/// capture would start where the last one ended.
+pub(crate) fn forget_input(ctx: &egui::Context) {
+    ctx.input_mut(|i| {
+        i.pointer = Default::default();
+        i.keys_down.clear();
+    });
 }
 
 /// The notice when a step cannot be edited because a capture is open.
@@ -70,7 +143,7 @@ impl Overlay {
     }
 
     /// Whether a capture or its notice is on the screen.
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
     pub(crate) fn busy(&self) -> bool {
         self.capture.is_some() || self.finishing.is_some() || self.notice.is_some()
     }
@@ -194,19 +267,24 @@ impl WindupApp {
                 return;
             }
         };
-        let windows = capture::window_rects(&shot);
-        // The UI thread: the sound devices as last listed, never listed here.
-        let availability = crate::video::availability::cached(&self.config.video);
-        let mut session = Session::new(
-            shot,
-            windows,
-            &self.config.screenshot,
-            &self.config.video,
-            availability,
-        );
-        session.set_steps(&self.config.steps);
-        // Refused, and left on Screenshot, when Video or Steps cannot work here.
-        session.act(Action::SetMode(mode));
+        let mut session = if tool == ToolId::ColourPicker {
+            Session::pick_colour(shot, self.config.colour_picker.format)
+        } else {
+            let windows = capture::window_rects(&shot);
+            // The UI thread: the sound devices as last listed, never listed here.
+            let availability = crate::video::availability::cached(&self.config.video);
+            let mut session = Session::new(
+                shot,
+                windows,
+                &self.config.screenshot,
+                &self.config.video,
+                availability,
+            );
+            session.set_steps(&self.config.steps);
+            // Refused, and left on Screenshot, when Video or Steps cannot work here.
+            session.act(Action::SetMode(mode));
+            session
+        };
 
         // Desktop units are the cursor's own: physical pixels on Windows,
         // root pixels on X11. Seeding the pointer puts the bar on its monitor
@@ -229,7 +307,7 @@ impl WindupApp {
     ) {
         let fallback = ctx.native_pixels_per_point().unwrap_or(1.0);
         let zoom = ctx.zoom_factor();
-        let surfaces = session
+        let surfaces: Vec<Surface> = session
             .shot
             .monitors
             .iter()
@@ -237,9 +315,26 @@ impl WindupApp {
             .map(|(i, m)| Surface {
                 layout: m.layout,
                 ppp: monitor_scale(m.layout).unwrap_or(fallback) * zoom,
-                title: format!("Windup capture {}", i + 1),
+                // The editor on a step has a window of its own: its picture
+                // need not fill the monitor, as the ready ones do.
+                title: match step {
+                    Some(_) => "Windup step editor".to_owned(),
+                    None => format!("Windup capture {}", i + 1),
+                },
             })
             .collect();
+        let frames = if step.is_some() {
+            0
+        } else {
+            let ready: Vec<_> = self
+                .overlay
+                .ready
+                .iter()
+                .map(|r| (r.surface.layout, r.passes))
+                .collect();
+            let wanted: Vec<_> = surfaces.iter().map(|s| s.layout).collect();
+            first_frame(&ready, &wanted)
+        };
         let mut view = CaptureView::new();
         view.reduced_motion = reduced_motion();
         self.overlay.capture = Some(Capture {
@@ -247,11 +342,92 @@ impl WindupApp {
             view,
             surfaces,
             focus,
-            frames: 0,
+            frames,
             target,
             step,
         });
         ctx.request_repaint();
+    }
+
+    /// Keeps the next capture's windows ready: hidden, placed, with nothing
+    /// in them. Every pass no capture uses them, or egui drops them. One is
+    /// made per pass, so a start or a change of monitors stalls nothing long.
+    #[cfg(target_os = "windows")]
+    fn keep_ready(&mut self, ctx: &egui::Context) {
+        let wanted = self.host == Host::Viewport
+            && !self.settings_only
+            && [
+                ToolId::CaptureLauncher,
+                ToolId::Screenshot,
+                ToolId::Video,
+                ToolId::ColourPicker,
+            ]
+            .into_iter()
+            .any(|t| self.config.is_tool_enabled(t));
+        if !wanted {
+            self.overlay.ready.clear();
+            self.overlay.ready_checked = None;
+            return;
+        }
+        if self
+            .overlay
+            .ready_checked
+            .is_none_or(|t| t.elapsed() >= READY_CHECK)
+        {
+            self.overlay.ready_checked = Some(std::time::Instant::now());
+            let zoom = ctx.zoom_factor();
+            let now: Vec<(DRect, f32)> = capture::windows::monitor_list()
+                .into_iter()
+                .map(|(l, _)| (l, monitor_scale(l).unwrap_or(1.0) * zoom))
+                .collect();
+            let same = now.len() == self.overlay.ready.len()
+                && now
+                    .iter()
+                    .zip(&self.overlay.ready)
+                    .all(|((l, ppp), r)| *l == r.surface.layout && *ppp == r.surface.ppp);
+            if !same {
+                self.overlay.ready = now
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, (layout, ppp))| Ready {
+                        surface: Surface {
+                            layout,
+                            ppp,
+                            title: format!("Windup capture {}", i + 1),
+                        },
+                        passes: 0,
+                    })
+                    .collect();
+            }
+        }
+        let layouts: Vec<DRect> = self
+            .overlay
+            .ready
+            .iter()
+            .map(|r| r.surface.layout)
+            .collect();
+        for (i, r) in self.overlay.ready.iter_mut().enumerate() {
+            let first = r.passes == 0;
+            let builder = capture_builder(&r.surface, self.app_icon.clone(), false, false);
+            let id = egui::ViewportId::from_hash_of(("capture", i));
+            ctx.show_viewport_immediate(id, builder, |vctx, _| {
+                if first {
+                    make_tool_window(&r.surface.title);
+                    no_transitions(&r.surface.title);
+                }
+                if r.passes < READY_PASSES {
+                    place_capture(&r.surface.title, r.surface.layout, &layouts, false);
+                }
+                forget_input(vctx);
+            });
+            r.passes = r.passes.saturating_add(1);
+            if first {
+                break;
+            }
+        }
+        if self.overlay.ready.iter().any(|r| r.passes < READY_PASSES) {
+            ctx.request_repaint_after(std::time::Duration::from_millis(50));
+        }
     }
 
     /// The editor on a step's picture, `path`, over the monitor the step
@@ -308,6 +484,17 @@ impl WindupApp {
             self.finish(ctx, outcome);
         }
 
+        // The editor on a step has its own window, and the ready ones stay.
+        #[cfg(target_os = "windows")]
+        if self
+            .overlay
+            .capture
+            .as_ref()
+            .is_none_or(|c| c.step.is_some())
+        {
+            self.keep_ready(ctx);
+        }
+
         let Some(cap) = self.overlay.capture.as_mut() else {
             return;
         };
@@ -318,25 +505,26 @@ impl WindupApp {
             surfaces,
             focus,
             frames,
+            step: editing,
             ..
         } = cap;
+        let window = if editing.is_some() {
+            "capture step"
+        } else {
+            "capture"
+        };
         let step = steps(*frames);
         let mut outcome = None;
         let layouts: Vec<DRect> = surfaces.iter().map(|s| s.layout).collect();
-        for (i, surface) in surfaces.iter_mut().enumerate() {
-            let rect = points_rect(surface.layout, surface.ppp);
-            let builder = egui::ViewportBuilder::default()
-                .with_title(surface.title.clone())
-                .with_icon(self.app_icon.clone())
-                .with_decorations(false)
-                .with_resizable(false)
-                .with_always_on_top()
-                .with_taskbar(false)
-                .with_active(i == *focus)
-                .with_visible(step.visible)
-                .with_position(rect.min)
-                .with_inner_size(rect.size());
-            let id = egui::ViewportId::from_hash_of(("capture", i));
+        // The one under the pointer first: each is painted and shown before
+        // the next, and that is the one being waited for.
+        for i in focus_first(surfaces.len(), *focus) {
+            let surface = &mut surfaces[i];
+            // On Windows the window may be a ready one, made before it was
+            // known which would be active; it is focused once shown.
+            let active = !cfg!(target_os = "windows") && i == *focus;
+            let builder = capture_builder(surface, self.app_icon.clone(), active, step.visible);
+            let id = egui::ViewportId::from_hash_of((window, i));
             ctx.show_viewport_immediate(id, builder, |vctx, class| {
                 if class != egui::ViewportClass::Immediate {
                     return;
@@ -402,7 +590,7 @@ impl WindupApp {
         for (i, s) in cap.surfaces.iter().enumerate() {
             hide_overlay(&s.title);
             ctx.send_viewport_cmd_to(
-                egui::ViewportId::from_hash_of(("capture", i)),
+                egui::ViewportId::from_hash_of((window, i)),
                 egui::ViewportCommand::Visible(false),
             );
         }
@@ -449,12 +637,16 @@ impl WindupApp {
         self.reload_step(ctx, path);
     }
 
-    /// Copies and saves the picture. A failure is shown in the notice.
+    /// Copies and saves the picture, or copies the picked colour. A failure
+    /// is shown in the notice.
     fn finish(&mut self, ctx: &egui::Context, outcome: Outcome) {
         // Windup's own clipboard monitor records the copy in the history.
-        if let Some(error) =
-            finish::deliver(outcome, &self.config.screenshot, paste::set_clipboard_image)
-        {
+        if let Some(error) = finish::hand_over(
+            outcome,
+            &self.config,
+            paste::set_clipboard_image,
+            paste::set_clipboard_text,
+        ) {
             self.open_notice(ctx, &error, None);
         }
     }
@@ -922,6 +1114,24 @@ fn give_focus_back(target: Target) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_pointers_monitor_is_drawn_first_and_each_one_once() {
+        assert_eq!(focus_first(3, 1).collect::<Vec<_>>(), [1, 0, 2]);
+        assert_eq!(focus_first(1, 0).collect::<Vec<_>>(), [0]);
+        assert_eq!(focus_first(2, 5).collect::<Vec<_>>(), [0, 1]);
+    }
+
+    #[test]
+    fn a_capture_shows_at_once_only_when_every_window_is_ready() {
+        let (a, b) = (rect(0.0, 0.0, 100.0, 50.0), rect(100.0, 0.0, 100.0, 50.0));
+        let n = READY_PASSES;
+        assert_eq!(first_frame(&[(a, n), (b, n)], &[a, b]), 1);
+        assert_eq!(first_frame(&[(a, n), (b, n - 1)], &[a, b]), 0, "not placed");
+        assert_eq!(first_frame(&[(a, n)], &[a, b]), 0, "a monitor came");
+        assert_eq!(first_frame(&[(a, n), (b, n)], &[b, a]), 0, "they moved");
+        assert_eq!(first_frame(&[], &[a]), 0);
+    }
 
     fn rect(x: f32, y: f32, w: f32, h: f32) -> DRect {
         DRect { x, y, w, h }

@@ -219,14 +219,24 @@ pub(crate) fn monitor_index_at(monitors: &[DRect], x: f32, y: f32) -> usize {
 /// `stride` is bytes per row.
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 pub(crate) fn bgra_to_rgba(bytes: &[u8], width: u32, height: u32, stride: usize) -> RgbaImage {
-    let mut out = Vec::with_capacity(width as usize * height as usize * 4);
-    for row in bytes.chunks(stride.max(1)).take(height as usize) {
-        for px in row.as_chunks::<4>().0.iter().take(width as usize) {
-            out.extend_from_slice(&[px[2], px[1], px[0], 255]);
+    // A short buffer leaves the rest transparent black rather than panicking.
+    let line = width as usize * 4;
+    let mut out = vec![0u8; line * height as usize];
+    // Into place, pixel by pixel, so the compiler can do many at once: every
+    // capture waits for this.
+    for (to, from) in out
+        .chunks_exact_mut(line.max(1))
+        .zip(bytes.chunks(stride.max(1)))
+    {
+        for (o, px) in to
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(from.as_chunks::<4>().0)
+        {
+            *o = [px[2], px[1], px[0], 255];
         }
     }
-    // A short buffer leaves the rest transparent black rather than panicking.
-    out.resize(width as usize * height as usize * 4, 0);
     RgbaImage::from_raw(width, height, out).expect("buffer sized to the image")
 }
 

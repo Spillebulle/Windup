@@ -9,16 +9,20 @@ pub enum ToolId {
     Screenshot,
     Video,
     Steps,
+    ColourPicker,
 }
 
 impl ToolId {
-    pub const ALL: [ToolId; 6] = [
+    pub const ALL: [ToolId; 7] = [
         ToolId::ClipboardHistory,
         ToolId::PastePlainText,
         ToolId::CaptureLauncher,
         ToolId::Screenshot,
         ToolId::Video,
         ToolId::Steps,
+        // Last, so a key of someone's own choosing that it also wants stays
+        // with the tool that had it.
+        ToolId::ColourPicker,
     ];
 
     pub fn as_str(&self) -> &'static str {
@@ -29,6 +33,7 @@ impl ToolId {
             ToolId::Screenshot => "screenshot",
             ToolId::Video => "video",
             ToolId::Steps => "steps",
+            ToolId::ColourPicker => "colour_picker",
         }
     }
 
@@ -40,6 +45,7 @@ impl ToolId {
             ToolId::Screenshot => "Screenshot",
             ToolId::Video => "Video",
             ToolId::Steps => "Steps",
+            ToolId::ColourPicker => "Colour picker",
         }
     }
 
@@ -61,6 +67,9 @@ impl ToolId {
             ToolId::Steps => {
                 "Records the steps you take, a picture for each click or key press, and exports them as a document."
             }
+            ToolId::ColourPicker => {
+                "Magnifies the screen at the pointer and copies the colour you click."
+            }
         }
     }
 
@@ -72,6 +81,7 @@ impl ToolId {
             ToolId::Screenshot => Some(Shortcut::ctrl_shift_s()),
             ToolId::Video => Some(Shortcut::super_shift_r()),
             ToolId::Steps => Some(Shortcut::super_shift_g()),
+            ToolId::ColourPicker => Some(Shortcut::super_shift_c()),
         }
     }
 }
@@ -86,7 +96,7 @@ mod tests {
         for t in ToolId::ALL {
             assert!(seen.insert(t.default_shortcut().unwrap()), "{t:?}");
         }
-        assert_eq!(ToolId::ALL.len(), 6);
+        assert_eq!(ToolId::ALL.len(), 7);
     }
 
     #[test]

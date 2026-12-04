@@ -35,6 +35,8 @@ pub enum Command {
     Step,
     /// Stop the Steps session and export it, if one runs.
     StepsStop,
+    /// Open the colour picker.
+    PickColour,
     /// Bring up the settings window.
     Show,
     /// Re-read `config.json`; sent by the settings window after it saves.
@@ -42,7 +44,7 @@ pub enum Command {
 }
 
 impl Command {
-    pub const ALL: [Command; 13] = [
+    pub const ALL: [Command; 14] = [
         Command::Popup,
         Command::PastePlain,
         Command::Capture,
@@ -54,6 +56,7 @@ impl Command {
         Command::Steps,
         Command::Step,
         Command::StepsStop,
+        Command::PickColour,
         Command::Show,
         Command::Reload,
     ];
@@ -72,6 +75,7 @@ impl Command {
             Command::Steps => "steps",
             Command::Step => "step",
             Command::StepsStop => "steps-stop",
+            Command::PickColour => "pick-colour",
             Command::Show => "show",
             Command::Reload => "reload",
         }
@@ -86,6 +90,7 @@ impl Command {
             Action::Screenshot => Command::Screenshot,
             Action::Video => Command::Record,
             Action::Steps => Command::Steps,
+            Action::ColourPicker => Command::PickColour,
             // The key that is live only while a Steps session runs.
             Action::Step => Command::Step,
             // The keys that are live only while a recording runs.
@@ -204,11 +209,12 @@ Usage: windup [OPTION]
   --steps         Start or stop recording steps
   --step          Add a step by hand while recording steps
   --steps-stop    Stop recording steps and review them
+  --pick-colour   Pick a colour from the screen and copy it
   --background    Start without opening the window
   --help          Show this text
 
-Bind --popup, --paste-plain, --capture, --screenshot, --record and --steps to keys in your desktop's keyboard settings
-where Windup cannot grab them itself (most Wayland desktops).";
+Bind --popup, --paste-plain, --capture, --screenshot, --record, --steps and --pick-colour to keys in your desktop's
+keyboard settings where Windup cannot grab them itself (most Wayland desktops).";
 
 /// What `--record-test` was asked for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -356,6 +362,7 @@ where
             "--steps" => Launch::Send(Command::Steps),
             "--step" => Launch::Send(Command::Step),
             "--steps-stop" => Launch::Send(Command::StepsStop),
+            "--pick-colour" => Launch::Send(Command::PickColour),
             "--show" => Launch::Send(Command::Show),
             "--background" => Launch::Background,
             "--settings" => Launch::Settings,
@@ -429,10 +436,23 @@ mod tests {
         );
         assert_eq!(Command::for_action(Action::Steps), Command::Steps);
         assert_eq!(Command::for_action(Action::Step), Command::Step);
-        assert_eq!(Command::ALL.len(), 13);
+        assert_eq!(Command::ALL.len(), 14);
         for flag in ["--steps", "--step", "--steps-stop"] {
             assert!(USAGE.contains(flag), "{flag}");
         }
+    }
+
+    #[test]
+    fn the_colour_picker_has_a_flag() {
+        assert_eq!(
+            parse_args(["--pick-colour"]),
+            Launch::Send(Command::PickColour)
+        );
+        assert_eq!(
+            Command::for_action(Action::ColourPicker),
+            Command::PickColour
+        );
+        assert!(USAGE.contains("--pick-colour"));
     }
 
     #[test]

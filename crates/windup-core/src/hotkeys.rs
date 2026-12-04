@@ -13,6 +13,7 @@ pub enum Action {
     Screenshot,
     Video,
     Steps,
+    ColourPicker,
     /// Adds a step by hand: live only while a Steps session runs.
     Step,
     /// The three below are live only while a recording or Steps session runs.
@@ -30,6 +31,7 @@ impl Action {
             ToolId::Screenshot => Action::Screenshot,
             ToolId::Video => Action::Video,
             ToolId::Steps => Action::Steps,
+            ToolId::ColourPicker => Action::ColourPicker,
         }
     }
 }
@@ -43,6 +45,7 @@ impl Action {
             Action::CaptureLauncher => ToolId::CaptureLauncher,
             Action::Screenshot => ToolId::Screenshot,
             Action::Steps | Action::Step => ToolId::Steps,
+            Action::ColourPicker => ToolId::ColourPicker,
             Action::Video | Action::RecordPause | Action::RecordStop | Action::RecordCancel => {
                 ToolId::Video
             }
@@ -296,6 +299,7 @@ mod tests {
         assert_eq!(t(ToolId::Screenshot), "CTRL+SHIFT+s");
         assert_eq!(t(ToolId::Video), "LOGO+SHIFT+r");
         assert_eq!(t(ToolId::Steps), "LOGO+SHIFT+g");
+        assert_eq!(t(ToolId::ColourPicker), "LOGO+SHIFT+c");
         assert_eq!(
             portal_trigger(&c.steps.step_shortcut).unwrap(),
             "LOGO+SHIFT+x"
@@ -303,8 +307,8 @@ mod tests {
     }
 
     #[test]
-    fn defaults_bind_all_six() {
-        assert_eq!(bindings(&Config::default()).len(), 6);
+    fn defaults_bind_every_tool() {
+        assert_eq!(bindings(&Config::default()).len(), ToolId::ALL.len());
         assert!(clashes(&Config::default()).is_empty());
     }
 
@@ -313,7 +317,7 @@ mod tests {
         let mut c = Config::default();
         c.screenshot.enabled = false;
         let b = bindings(&c);
-        assert_eq!(b.len(), 5);
+        assert_eq!(b.len(), ToolId::ALL.len() - 1);
         assert!(!b.contains(&(Shortcut::ctrl_shift_s(), Action::Screenshot)));
     }
 
@@ -490,7 +494,7 @@ mod tests {
         let json = r#"{"modifiers":{"super_key":true,"ctrl":false,"alt":false,"shift":false},"key":"Space"}"#;
         c.paste_plain.shortcut = serde_json::from_str(json).unwrap();
         assert_eq!(clashes(&c), vec![ToolId::PastePlainText]);
-        assert_eq!(bindings(&c).len(), 5);
+        assert_eq!(bindings(&c).len(), ToolId::ALL.len() - 1);
     }
 
     #[test]

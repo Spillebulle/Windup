@@ -635,7 +635,7 @@ mod tests {
     #[test]
     fn no_marker_offers_everything() {
         assert!(offered(None).is_empty());
-        assert_eq!(pending(wanted(&Config::default()), &offered(None)).len(), 6);
+        assert_eq!(pending(wanted(&Config::default()), &offered(None)).len(), 7);
     }
 
     #[test]
@@ -645,7 +645,38 @@ mod tests {
 ";
         let left = pending(wanted(&Config::default()), &offered(Some(old)));
         let args: Vec<&str> = left.iter().map(|w| w.args.as_str()).collect();
-        assert_eq!(args, ["--capture", "--screenshot", "--record", "--steps"]);
+        assert_eq!(
+            args,
+            [
+                "--capture",
+                "--screenshot",
+                "--record",
+                "--steps",
+                "--pick-colour"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_marker_from_before_the_colour_picker_offers_only_it() {
+        let before = [
+            "--popup",
+            "--paste-plain",
+            "--capture",
+            "--screenshot",
+            "--record",
+            "--steps",
+        ]
+        .map(String::from);
+        let left = pending(
+            wanted(&Config::default()),
+            &offered(Some(&marker_text(&before))),
+        );
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].args, "--pick-colour");
+        assert_eq!(left[0].key, "c");
+        assert_eq!(left[0].modifiers, ["Super", "Shift"]);
+        assert_eq!(left[0].description, "Colour picker");
     }
 
     #[test]

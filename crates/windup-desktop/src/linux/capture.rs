@@ -92,6 +92,8 @@ pub(super) type Grabbed = Result<Grab, CaptureError>;
 pub(super) struct Capturing {
     pub(super) gate: Gate,
     mode: CaptureMode,
+    /// The picture being taken is for the Colour picker.
+    picking: bool,
     tx: Sender<Grabbed>,
     rx: Receiver<Grabbed>,
     /// The service started for the overlay where none runs for the clipboard.
@@ -169,6 +171,7 @@ impl Default for Capturing {
         Self {
             gate: Gate::default(),
             mode: CaptureMode::Screenshot,
+            picking: false,
             tx,
             rx,
             own_service: None,
@@ -227,6 +230,8 @@ impl Background {
         }
         log::info!("capture: grabbing");
         self.capture.mode = mode;
+        let picking = tool == ToolId::ColourPicker;
+        self.capture.picking = picking;
         let video = config.video.clone();
         // A worker that dies without a result (a panic), or never starts,
         // still reports, so the gate never stays `Grabbing`.
@@ -239,6 +244,17 @@ impl Background {
         let spawned = std::thread::Builder::new()
             .name("capture-grab".into())
             .spawn(move || {
+                if picking {
+                    // Only the picture: no windows to find, and neither Video
+                    // nor motion in it.
+                    reply.send(grab_all().map(|shot| Grab {
+                        shot,
+                        windows: Vec::new(),
+                        reduced_motion: true,
+                        availability: ModeAvailability::ALL,
+                    }));
+                    return;
+                }
                 let motion = portal::ask_reduced_motion();
                 // Video's facts are found while the picture is taken; once it
                 // is in they get a moment more, then the last ones kept do,
@@ -296,6 +312,11 @@ impl Background {
                 return;
             }
         };
+        if self.capture.picking {
+            let session = Session::pick_colour(grab.shot, config.colour_picker.format);
+            self.open_overlay(session, grab.reduced_motion, config, shared, commands);
+            return;
+        }
         let mut session = Session::new(
             grab.shot,
             grab.windows,
@@ -395,7 +416,8 @@ impl Background {
         }
         // The copy is recorded in the history like any other: by the
         // data-control echo on the layer host, by the poll elsewhere.
-        if let Some(e) = finish::deliver(end.outcome, &config.screenshot, copy_image) {
+        let copy_text = crate::paste::set_clipboard_text;
+        if let Some(e) = finish::hand_over(end.outcome, config, copy_image, copy_text) {
             errors.push(e);
         }
         if !errors.is_empty() {

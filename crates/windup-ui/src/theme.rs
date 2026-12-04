@@ -58,6 +58,13 @@ pub mod metrics {
     pub const LOUPE_CAPTION: f32 = 18.0;
     /// The gap kept between the pointer and the loupe (Umber's `CLEARANCE`).
     pub const LOUPE_CLEARANCE: f32 = 22.0;
+    /// Side of the colour picker's loupe: an odd number of whole texels, and
+    /// wide enough for the longest notation under it.
+    pub const PICK_LOUPE: f32 = 168.0;
+    /// Side of the picked colour's swatch in the tile under that loupe.
+    pub const PICK_SWATCH: f32 = 28.0;
+    /// Height of a line of text in the tile; two stand beside the swatch.
+    pub const PICK_LINE: f32 = 14.0;
     /// Opacity of the black hairlines between the loupe's texels (the
     /// mockup's `#0003`). Black, not a token: a mark over user pixels (§2.6).
     pub const LOUPE_GRID_ALPHA: u8 = 0x33;

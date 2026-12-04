@@ -143,6 +143,10 @@ pub fn action_for(
     if k.key == "ESCAPE" {
         return Some(Action::Cancel);
     }
+    // The colour picker has no other key.
+    if purpose == Purpose::PickColour {
+        return None;
+    }
     let ready = stage == Stage::Ready;
     if k.mods == NONE && k.key == "ENTER" {
         match (stage, mode, purpose) {
@@ -275,7 +279,10 @@ impl CaptureView {
 
         // The bar first: it paints on its own layer above the overlay, and
         // where it is decides who gets the pointer.
-        let bar_out = if out.is_none() && self.bar_monitor(session) == monitor {
+        let bar_out = if out.is_none()
+            && session.purpose != Purpose::PickColour
+            && self.bar_monitor(session) == monitor
+        {
             let state = bar_state(session, keys);
             let o = self.bar.show(ui, p, theme, map.surface, &state, now);
             if let Some(c) = o.command {
@@ -315,7 +322,7 @@ impl CaptureView {
         let size = [img.width() as usize, img.height() as usize];
         let tex = ctx.load_texture(
             format!("windup-capture-monitor-{monitor}"),
-            ColorImage::from_rgba_unmultiplied(size, img.as_raw()),
+            screen_image(size, img.as_raw()),
             TextureOptions::LINEAR,
         );
         self.textures.insert(monitor, tex);
@@ -389,8 +396,8 @@ impl CaptureView {
         None
     }
 
-    /// Hands this surface's pointer to the session. Returns the outcome (none
-    /// today; `release` may end a session later) and whether the pointer is
+    /// Hands this surface's pointer to the session. Returns the outcome (a
+    /// picked colour; nothing else ends on a release) and whether the pointer is
     /// on this monitor's overlay rather than on the bar.
     fn pointer(
         &mut self,
@@ -501,6 +508,20 @@ impl CaptureView {
             painter.image(tex.id(), surface, full_uv, Color32::WHITE);
         }
 
+        let pointer_here = session
+            .pointer
+            .filter(|d| session.shot.monitor_at(d[0], d[1]) == Some(monitor));
+
+        // The colour picker: the screen as it is, and the loupe. It needs no
+        // pointer event of its own to show, only a position, which the host
+        // may know before the first one.
+        if session.purpose == Purpose::PickColour {
+            if let Some(d) = pointer_here {
+                self.paint_loupe(&ctx, &painter, session, monitor, map, p, theme, d);
+            }
+            return;
+        }
+
         // Annotations, under the dim: a part outside the selection shows
         // dimmed, which is what it is (cropped from the result, not lost).
         self.previews.prune(session);
@@ -599,10 +620,6 @@ impl CaptureView {
             handles(&painter, p, r);
         }
 
-        let pointer_here = session
-            .pointer
-            .filter(|d| session.shot.monitor_at(d[0], d[1]) == Some(monitor));
-
         // The size figure by the pointer after a wheel step.
         if let Some((value, until)) = session.size_flash
             && now < until
@@ -635,13 +652,19 @@ impl CaptureView {
         d: [f32; 2],
     ) {
         let m = &session.shot.monitors[monitor];
-        let ppu = m.px_per_unit();
-        let px = (
-            ((d[0] - m.layout.x) * ppu).floor() as i32,
-            ((d[1] - m.layout.y) * ppu).floor() as i32,
-        );
+        let (x, y) = m.pixel_at(d[0], d[1]);
+        let px = (x as i32, y as i32);
+        // The colour picker's is bigger and has the tile under the grid.
+        let tile = (session.purpose == Purpose::PickColour)
+            .then(|| session.colour_at_pointer())
+            .flatten()
+            .map(|rgb| loupe::Tile::new(rgb, session.colour_format));
+        let (cells, size) = match &tile {
+            Some(_) => (loupe::PICK_CELLS, loupe::pick_size(session.colour_format)),
+            None => (loupe::CELLS, loupe::size()),
+        };
         if self.loupe_at != Some((monitor, px.0, px.1)) || self.loupe_tex.is_none() {
-            let Some(patch) = loupe::Patch::sample(&m.image, px, loupe::CELLS) else {
+            let Some(patch) = loupe::Patch::sample(&m.image, px, cells) else {
                 return;
             };
             let img = patch.to_image();
@@ -663,11 +686,36 @@ impl CaptureView {
             min: map.surface.min.to_vec2(),
             max: map.surface.max.to_vec2(),
         };
-        let Some(centre) = loupe::place(pointer.to_vec2(), view, loupe::size() / 2.0) else {
+        let Some(centre) = loupe::place(pointer.to_vec2(), view, size / 2.0) else {
             return;
         };
         let position = format!("{}, {}", d[0].floor() as i32, d[1].floor() as i32);
-        loupe::paint(painter, p, theme, centre.to_pos2(), tex.id(), &position);
+        loupe::paint(
+            painter,
+            p,
+            theme,
+            centre.to_pos2(),
+            tex.id(),
+            &position,
+            tile.as_ref(),
+        );
+    }
+}
+
+/// A frozen screen for egui. It is opaque, where premultiplied and not are
+/// the same and the first is several times quicker to make; a picture that is
+/// not (a step's, edited elsewhere) is converted.
+fn screen_image(size: [usize; 2], rgba: &[u8]) -> ColorImage {
+    let opaque = rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .fold(255, |all, px| all & px[3])
+        == 255;
+    if opaque {
+        ColorImage::from_rgba_premultiplied(size, rgba)
+    } else {
+        ColorImage::from_rgba_unmultiplied(size, rgba)
     }
 }
 
@@ -729,6 +777,9 @@ fn cursor(session: &Session, d: [f32; 2]) -> CursorIcon {
     } else {
         CursorIcon::PointingHand
     };
+    if session.purpose == Purpose::PickColour {
+        return CursorIcon::Crosshair;
+    }
     match session.stage {
         // Steps picks nothing here.
         Stage::Choosing if session.mode == CaptureMode::Steps => CursorIcon::Default,
@@ -785,6 +836,19 @@ mod tests {
                 w: 1280.0,
                 h: 800.0,
             },
+        }
+    }
+
+    #[test]
+    fn a_screen_is_the_same_by_the_quick_way_and_clear_pixels_still_work() {
+        for px in [
+            [1, 2, 3, 255, 250, 128, 0, 255],
+            [200, 100, 50, 128, 9, 9, 9, 0],
+        ] {
+            assert_eq!(
+                screen_image([2, 1], &px),
+                ColorImage::from_rgba_unmultiplied([2, 1], &px)
+            );
         }
     }
 

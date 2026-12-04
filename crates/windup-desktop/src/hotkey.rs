@@ -43,6 +43,10 @@ pub enum HotkeyEvent {
     /// Stop a Steps session, and only that (`windup --steps-stop`).
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     StepsStop,
+    /// Open the colour picker.
+    PickColour {
+        target: Target,
+    },
     /// Pause or resume the recording (`windup --record-pause`).
     RecordPause,
     /// Stop the recording (`windup --record-stop`).
@@ -66,6 +70,7 @@ impl HotkeyEvent {
             Action::Screenshot => Self::Screenshot { target },
             Action::Video => Self::Record { target },
             Action::Steps => Self::Steps,
+            Action::ColourPicker => Self::PickColour { target },
             Action::Step => Self::Step,
             Action::RecordPause => Self::RecordPause,
             Action::RecordStop => Self::RecordStop,
@@ -87,7 +92,9 @@ pub struct HotkeyListener {
 }
 
 impl HotkeyListener {
-    pub fn new(plan: &Plan, config: &Config) -> Self {
+    /// `wake` is called after each event of the Windows hook, so it is acted
+    /// on at once rather than when the UI next looks.
+    pub fn new(plan: &Plan, config: &Config, wake: impl Fn() + Send + 'static) -> Self {
         let (tx, rx) = channel();
         let running = Arc::new(AtomicBool::new(true));
         #[allow(unused_mut)]
@@ -98,7 +105,19 @@ impl HotkeyListener {
             #[cfg(target_os = "windows")]
             HotkeysVia::Hook => {
                 set_windows_tables(config);
-                start_windows_hook(tx.clone(), Arc::clone(&running));
+                // Through a thread: waking the UI takes a lock it may hold,
+                // and the hook must never wait, or every key on the machine does.
+                let (hook, events) = channel();
+                let ui = tx.clone();
+                thread::spawn(move || {
+                    for event in events {
+                        if ui.send(event).is_err() {
+                            break;
+                        }
+                        wake();
+                    }
+                });
+                start_windows_hook(hook, Arc::clone(&running));
             }
             #[cfg(not(target_os = "windows"))]
             HotkeysVia::XGrab => {
@@ -111,6 +130,8 @@ impl HotkeyListener {
                 let _ = initial;
             }
         }
+        #[cfg(not(target_os = "windows"))]
+        let _ = wake;
 
         Self {
             rx,
@@ -907,6 +928,10 @@ mod tests {
             Some(Action::Screenshot)
         );
         assert_eq!(match_binding(&t, 0x52, WIN_SHIFT), Some(Action::Video));
+        assert_eq!(
+            match_binding(&t, 0x43, WIN_SHIFT),
+            Some(Action::ColourPicker)
+        );
         // Windows keeps Win+Shift+S for its own Snipping Tool.
         assert_eq!(match_binding(&t, 0x53, WIN_SHIFT), None);
     }
@@ -1035,6 +1060,10 @@ mod tests {
         assert_eq!(
             HotkeyEvent::from_action(Action::Steps, t),
             HotkeyEvent::Steps
+        );
+        assert_eq!(
+            HotkeyEvent::from_action(Action::ColourPicker, t),
+            HotkeyEvent::PickColour { target: t }
         );
         assert_eq!(HotkeyEvent::from_action(Action::Step, t), HotkeyEvent::Step);
         assert_eq!(

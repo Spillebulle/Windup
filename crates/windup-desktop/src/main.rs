@@ -9,6 +9,8 @@ mod hotkey;
 mod linux;
 mod outline;
 mod overlay;
+#[cfg(target_os = "windows")]
+mod pace;
 mod paste;
 mod platform;
 mod recording;
@@ -47,6 +49,8 @@ struct Startup {
 }
 
 struct WindupApp {
+    #[cfg(target_os = "windows")]
+    pacer: pace::Pacer,
     config: Config,
     settings_view: SettingsView,
     history: Arc<Mutex<ClipboardHistory>>,
@@ -82,6 +86,9 @@ struct WindupApp {
     popup_opened_at: Option<std::time::Instant>,
     popup_has_focused: bool,
     popup_first_frame: bool,
+    /// The popup was just asked for: one pass moves its hidden window to the
+    /// pointer, and the next shows it there.
+    popup_placing: bool,
     popup_pos: Option<(f32, f32)>,
     popup_logical_pos: Option<[f32; 2]>,
     target: Target,
@@ -211,7 +218,10 @@ impl WindupApp {
                 monitor = Some(m);
             }
 
-            let listener = HotkeyListener::new(&plan, &config);
+            let listener = HotkeyListener::new(&plan, &config, {
+                let ctx = cc.egui_ctx.clone();
+                move || ctx.request_repaint()
+            });
             #[cfg(target_os = "linux")]
             if let Some(socket) = startup.listener {
                 let tx = listener.sender();
@@ -236,6 +246,7 @@ impl WindupApp {
                         Command::Steps => HotkeyEvent::Steps,
                         Command::Step => HotkeyEvent::Step,
                         Command::StepsStop => HotkeyEvent::StepsStop,
+                        Command::PickColour => HotkeyEvent::PickColour { target },
                         Command::Show => HotkeyEvent::Show,
                         Command::Reload => HotkeyEvent::Reload,
                     };
@@ -274,6 +285,8 @@ impl WindupApp {
         }
         Self {
             #[cfg(target_os = "windows")]
+            pacer: pace::Pacer::default(),
+            #[cfg(target_os = "windows")]
             tray,
             #[cfg(target_os = "windows")]
             main_hwnd,
@@ -302,6 +315,7 @@ impl WindupApp {
             popup_opened_at: None,
             popup_has_focused: false,
             popup_first_frame: false,
+            popup_placing: false,
             popup_pos: None,
             popup_logical_pos: None,
             target: Target::None,
@@ -345,6 +359,22 @@ impl WindupApp {
         } else {
             ctx.request_repaint();
         }
+    }
+
+    /// Whether Windup sits in the tray with nothing going on, so a look now
+    /// and then is enough: shortcuts and the tray icon wake it themselves.
+    #[cfg(target_os = "windows")]
+    fn asleep(&self) -> bool {
+        !self.overlay.busy()
+            && !self.rec.live.busy()
+            && !self.rec.steps_busy()
+            && self.review.is_none()
+            && tray::cloaked(self.main_hwnd)
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    fn asleep(&self) -> bool {
+        false
     }
 
     fn resolved_mode(&self, ctx: &egui::Context) -> Mode {
@@ -721,6 +751,8 @@ impl eframe::App for WindupApp {
                         self.popup_pos = Some((cx, cy));
                         self.popup_open = true;
                         self.popup_first_frame = true;
+                        // The window is there already, where it was last.
+                        self.popup_placing = cfg!(target_os = "windows");
                         self.popup_opened_at = Some(std::time::Instant::now());
                         self.popup_has_focused = false;
                         self.popup_view.reset();
@@ -755,6 +787,9 @@ impl eframe::App for WindupApp {
                     if self.rec.steps_busy() {
                         self.stop_steps();
                     }
+                }
+                HotkeyEvent::PickColour { target } => {
+                    self.start_capture(ctx, CaptureMode::Screenshot, ToolId::ColourPicker, target)
                 }
                 HotkeyEvent::Show => self.show_window(ctx),
                 HotkeyEvent::Reload => self.config = Config::load(),
@@ -813,7 +848,12 @@ impl eframe::App for WindupApp {
         // -------------------------------------------------------------
         // Secondary Floating Viewport: Clipboard History Popup
         // -------------------------------------------------------------
-        if self.popup_open {
+        // Made ahead and kept hidden on Windows, as the capture windows are:
+        // making it takes most of a second on a busy machine.
+        let popup_ready = cfg!(target_os = "windows")
+            && !self.settings_only
+            && self.config.is_tool_enabled(ToolId::ClipboardHistory);
+        if self.popup_open || popup_ready {
             let ppp = ctx.pixels_per_point().max(1.0);
             let pw = self.config.clipboard.popup_width.clamp(280.0, 900.0);
             let ph = self.config.clipboard.popup_height.clamp(260.0, 1000.0);
@@ -830,15 +870,19 @@ impl eframe::App for WindupApp {
                 .with_transparent(true)
                 .with_always_on_top()
                 .with_active(true)
-                .with_visible(!self.popup_first_frame)
+                .with_visible(self.popup_open && !self.popup_first_frame)
                 .with_inner_size([pw, ph])
                 .with_position([logical_x, logical_y]);
 
             let mut close_popup = false;
             let mut popup_action: Option<PopupAction> = None;
+            let hidden = !self.popup_open || std::mem::take(&mut self.popup_placing);
 
             ctx.show_viewport_immediate(viewport_id, viewport_builder, |ctx, class| {
-                if class == egui::ViewportClass::Immediate {
+                if hidden {
+                    // Nothing in it, so the last list never shows again.
+                    overlay::forget_input(ctx);
+                } else if class == egui::ViewportClass::Immediate {
                     let popup_hwnd = focus_and_clip_popup_window(
                         "Clipboard History",
                         pw,
@@ -976,8 +1020,13 @@ impl eframe::App for WindupApp {
         if self.popup_open {
             ctx.request_repaint();
         } else {
-            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+            let idle = if self.asleep() { 1000 } else { 100 };
+            ctx.request_repaint_after(std::time::Duration::from_millis(idle));
         }
+
+        // Last: every window but the settings is painted by now.
+        #[cfg(target_os = "windows")]
+        self.pacer.frame_done();
     }
 }
 
@@ -1293,7 +1342,8 @@ fn main() -> eframe::Result<()> {
     let initial_palette = resolve_palette(&config, mode);
 
     let app_icon = windup_ui::art::window_icon(&initial_palette);
-    let options = eframe::NativeOptions {
+    #[cfg_attr(not(target_os = "windows"), allow(unused_mut))]
+    let mut options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Windup")
             .with_app_id(APP_ID)
@@ -1306,6 +1356,11 @@ fn main() -> eframe::Result<()> {
             .with_transparent(true),
         ..Default::default()
     };
+    #[cfg(target_os = "windows")]
+    {
+        pace::options(&mut options);
+        pace::ahead_of_the_rest();
+    }
 
     eframe::run_native(
         "Windup",

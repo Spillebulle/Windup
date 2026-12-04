@@ -191,31 +191,45 @@ fn layout_of(m: &Monitor) -> DRect {
     }
 }
 
-/// Pictures of `list`, each exactly its monitor's layout.
+/// Pictures of `list`, each exactly its monitor's layout. Each is copied on a
+/// thread of its own: one takes 60 to 100 ms, and the overlay waits for all.
 fn shoot(list: &[Monitor]) -> Result<Vec<MonitorShot>, CaptureError> {
     if list.is_empty() {
         return Err(CaptureError::Failed("no monitors found".into()));
     }
+    std::thread::scope(|scope| {
+        let shots: Vec<_> = list
+            .iter()
+            .map(|m| scope.spawn(move || shoot_one(m)))
+            .collect();
+        shots
+            .into_iter()
+            .map(|t| {
+                t.join()
+                    .unwrap_or_else(|_| Err(CaptureError::Failed("the copy panicked".into())))
+            })
+            .collect()
+    })
+}
+
+fn shoot_one(m: &Monitor) -> Result<MonitorShot, CaptureError> {
+    // DPI awareness is each thread's own.
+    let _dpi = DpiScope::enter();
     // SAFETY: the screen DC is released below on every path.
     let screen = unsafe { GetDC(null_mut()) };
     if screen.is_null() {
         return Err(CaptureError::Failed("GetDC failed".into()));
     }
-    let shots: Result<Vec<MonitorShot>, CaptureError> = list
-        .iter()
-        .map(|m| {
-            Ok(MonitorShot {
-                layout: layout_of(m),
-                image: blit(screen, &m.rect)?,
-                name: m.name.clone(),
-                scale: m.scale,
-                refresh_hz: m.refresh_hz,
-            })
-        })
-        .collect();
+    let image = blit(screen, &m.rect);
     // SAFETY: releases the DC taken above.
     unsafe { ReleaseDC(null_mut(), screen) };
-    shots
+    Ok(MonitorShot {
+        layout: layout_of(m),
+        image: image?,
+        name: m.name.clone(),
+        scale: m.scale,
+        refresh_hz: m.refresh_hz,
+    })
 }
 
 pub fn grab() -> Result<DesktopShot, CaptureError> {

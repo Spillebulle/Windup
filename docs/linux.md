@@ -255,6 +255,17 @@ folder, as one of:
 
 Markdown and Images will not write into a folder that is not empty.
 
+## Colour picker
+
+Bind **Super+Shift+C** to `windup --pick-colour`. Where Windup binds the other
+shortcuts for you, it binds this one the same way; COSMIC gets it the first
+time a Windup that has it starts, as "Colour picker".
+
+The picker works on a picture of the screen, taken as a screenshot is, so the
+same permission covers both and the screen stands still while you pick. The
+magnifier appears once the desktop says where the pointer is, which on
+Wayland is as the picker opens or at the first movement.
+
 ## Starting at login
 
 Turn on **Launch at login** in Windup's General settings. It writes

@@ -1,3 +1,4 @@
+use crate::colour::ColourFormat;
 use crate::shortcut::{Shortcut, ShortcutModifiers};
 use crate::steps::options::{ExportFormat, MarkerStyle, StepTrigger};
 use crate::tool::ToolId;
@@ -284,6 +285,25 @@ impl Default for StepsConfig {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ColourPickerConfig {
+    pub enabled: bool,
+    pub shortcut: Shortcut,
+    /// What a picked colour is copied as.
+    pub format: ColourFormat,
+}
+
+impl Default for ColourPickerConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            shortcut: Shortcut::super_shift_c(),
+            format: ColourFormat::default(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Config {
     pub theme_mode: ThemeMode,
@@ -303,6 +323,8 @@ pub struct Config {
     #[serde(default)]
     pub steps: StepsConfig,
     #[serde(default)]
+    pub colour_picker: ColourPickerConfig,
+    #[serde(default)]
     pub updates: crate::update::UpdateConfig,
 }
 
@@ -320,19 +342,34 @@ impl Default for Config {
             screenshot: ScreenshotConfig::default(),
             video: VideoConfig::default(),
             steps: StepsConfig::default(),
+            colour_picker: ColourPickerConfig::default(),
             updates: crate::update::UpdateConfig::default(),
         }
     }
 }
 
+/// Where tests keep what would otherwise be the real settings, history,
+/// themes and caches of whoever runs them: a temporary folder of this
+/// process. `None` in every real build.
+fn test_dir() -> Option<PathBuf> {
+    cfg!(any(test, feature = "test-dirs"))
+        .then(|| std::env::temp_dir().join(format!("windup-test-{}", std::process::id())))
+}
+
 impl Config {
     pub fn config_dir() -> Option<PathBuf> {
+        if let Some(dir) = test_dir() {
+            return Some(dir.join("config"));
+        }
         ProjectDirs::from("com", "spillebulle", "windup")
             .map(|proj| proj.config_dir().to_path_buf())
     }
 
     /// Where scratch files go, such as a recording's segments before the join.
     pub fn cache_dir() -> Option<PathBuf> {
+        if let Some(dir) = test_dir() {
+            return Some(dir.join("cache"));
+        }
         ProjectDirs::from("com", "spillebulle", "windup").map(|proj| proj.cache_dir().to_path_buf())
     }
 
@@ -450,6 +487,7 @@ impl Config {
             ToolId::Screenshot => self.screenshot.enabled,
             ToolId::Video => self.video.enabled,
             ToolId::Steps => self.steps.enabled,
+            ToolId::ColourPicker => self.colour_picker.enabled,
         }
     }
 
@@ -461,6 +499,7 @@ impl Config {
             ToolId::Screenshot => self.screenshot.enabled = enabled,
             ToolId::Video => self.video.enabled = enabled,
             ToolId::Steps => self.steps.enabled = enabled,
+            ToolId::ColourPicker => self.colour_picker.enabled = enabled,
         }
         self.save();
     }
@@ -473,6 +512,7 @@ impl Config {
             ToolId::Screenshot => &self.screenshot.shortcut,
             ToolId::Video => &self.video.shortcut,
             ToolId::Steps => &self.steps.shortcut,
+            ToolId::ColourPicker => &self.colour_picker.shortcut,
         }
     }
 
@@ -484,6 +524,7 @@ impl Config {
             ToolId::Screenshot => self.screenshot.shortcut = shortcut,
             ToolId::Video => self.video.shortcut = shortcut,
             ToolId::Steps => self.steps.shortcut = shortcut,
+            ToolId::ColourPicker => self.colour_picker.shortcut = shortcut,
         }
         self.save();
     }
@@ -682,6 +723,41 @@ mod tests {
         let c: Config = serde_json::from_value(v).unwrap();
         assert_eq!(c.clipboard.max_items, 37);
         assert_eq!(c.steps, StepsConfig::default());
+    }
+
+    /// Tests must never reach the settings of whoever runs them: every file
+    /// Windup keeps is under these two folders. See `test-dirs` in
+    /// windup-core's Cargo.toml.
+    #[test]
+    fn tests_never_use_the_real_settings() {
+        let temp = std::env::temp_dir();
+        assert!(Config::config_dir().unwrap().starts_with(&temp));
+        assert!(Config::cache_dir().unwrap().starts_with(&temp));
+    }
+
+    #[test]
+    fn a_config_from_before_the_colour_picker_gets_it_with_hex() {
+        let mut v = serde_json::to_value(Config::default()).unwrap();
+        v.as_object_mut().unwrap().remove("colour_picker");
+        v["clipboard"]["max_items"] = serde_json::json!(37);
+        let c: Config = serde_json::from_value(v).unwrap();
+        assert_eq!(c.clipboard.max_items, 37);
+        assert_eq!(c.colour_picker, ColourPickerConfig::default());
+        assert_eq!(c.colour_picker.format, ColourFormat::Hex);
+        assert!(c.is_tool_enabled(ToolId::ColourPicker));
+        assert_eq!(
+            c.tool_shortcut(ToolId::ColourPicker),
+            &Shortcut::super_shift_c()
+        );
+        // One without a format, and one with.
+        let mut v = serde_json::to_value(Config::default()).unwrap();
+        v["colour_picker"] = serde_json::json!({"enabled": false});
+        let c: Config = serde_json::from_value(v.clone()).unwrap();
+        assert!(!c.colour_picker.enabled);
+        assert_eq!(c.colour_picker.format, ColourFormat::Hex);
+        v["colour_picker"] = serde_json::json!({"format": "Cmyk"});
+        let c: Config = serde_json::from_value(v).unwrap();
+        assert_eq!(c.colour_picker.format, ColourFormat::Cmyk);
     }
 
     #[test]

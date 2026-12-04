@@ -1,5 +1,6 @@
 pub mod capture;
 pub mod clipboard;
+pub mod colour;
 pub mod config;
 pub mod cosmic_shortcuts;
 pub mod hotkeys;

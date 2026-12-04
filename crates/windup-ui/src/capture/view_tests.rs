@@ -8,6 +8,7 @@ use egui::{LayerId, Modifiers, PointerButton, RawInput, Shape};
 use image::RgbaImage;
 use windup_core::capture::session::{CaptureMode, ModeAvailability, Outcome};
 use windup_core::capture::{DesktopShot, MonitorShot};
+use windup_core::colour::ColourFormat;
 use windup_core::config::{ScreenshotConfig, VideoConfig};
 use windup_core::steps::avail::NO_STEPS_SOURCE;
 use windup_core::steps::options::StepTrigger;
@@ -23,6 +24,8 @@ struct Rig {
     t: f64,
     /// Each monitor's width in points and units.
     w: f32,
+    /// And their height.
+    h: f32,
     /// What the last frame painted.
     shapes: Vec<ClippedShape>,
 }
@@ -66,18 +69,19 @@ impl Rig {
             keys: EditorKeys::default(),
             t: 0.0,
             w,
+            h: 200.0,
             shapes: Vec::new(),
         }
     }
 
     fn surface(&self, i: usize) -> Rect {
-        Rect::from_min_size(pos2(self.w * i as f32, 0.0), vec2(self.w, 200.0))
+        Rect::from_min_size(pos2(self.w * i as f32, 0.0), vec2(self.w, self.h))
     }
 
     fn raw(&mut self, events: Vec<Event>) -> RawInput {
         self.t += 0.016;
         RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(2.0 * self.w, 200.0))),
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(2.0 * self.w, self.h))),
             time: Some(self.t),
             events,
             ..Default::default()
@@ -501,4 +505,101 @@ fn a_gif_offers_colours_instead_of_a_bitrate() {
     rig.frame(vec![]);
     assert!(rig.painted("256 colours"));
     assert!(!rig.painted("Auto"));
+}
+
+/// The colour picker over two monitors, 400 x 400 points each so there is
+/// room for its loupe, with one red pixel on the 2x one.
+fn pick_rig(format: ColourFormat) -> Rig {
+    let mut rig = Rig::new();
+    (rig.w, rig.h) = (400.0, 400.0);
+    let monitor = |x: f32, ppu: u32| MonitorShot {
+        layout: DRect {
+            x,
+            y: 0.0,
+            w: 400.0,
+            h: 400.0,
+        },
+        image: RgbaImage::from_pixel(400 * ppu, 400 * ppu, image::Rgba([90, 90, 90, 255])),
+        name: String::new(),
+        scale: 1.0,
+        refresh_hz: None,
+    };
+    let mut right = monitor(0.0, 2);
+    right
+        .image
+        .put_pixel(21, 240, image::Rgba([212, 43, 72, 255]));
+    let shot = DesktopShot {
+        monitors: vec![monitor(-400.0, 1), right],
+    };
+    rig.session = Session::pick_colour(shot, format);
+    rig
+}
+
+/// Window points of the red pixel: desktop (10.5, 120).
+const RED: Pos2 = Pos2::new(410.5, 120.0);
+
+fn primary(pos: Pos2, pressed: bool) -> Event {
+    Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    }
+}
+
+#[test]
+fn the_picker_shows_its_loupe_on_the_first_frame_and_nothing_else() {
+    let mut rig = pick_rig(ColourFormat::Hex);
+    // As the host seeds it; no pointer event yet.
+    rig.session.pointer = Some([10.5, 120.0]);
+    rig.frame(vec![]);
+    assert!(rig.painted("#D42B48"));
+    assert!(rig.painted("rgb(212, 43, 72)"));
+    // No bar, and no dim: nothing the size of a monitor but its picture.
+    assert!(!rig.painted("Area"));
+    let p = Palette::dark(28.0);
+    let dim = p.backdrop.gamma_multiply(metrics::DIM_ALPHA);
+    let dimmed = rig
+        .shapes
+        .iter()
+        .any(|c| matches!(&c.shape, Shape::Rect(r) if r.fill == dim));
+    assert!(!dimmed);
+}
+
+#[test]
+fn the_picker_shows_the_notation_a_click_copies() {
+    let mut rig = pick_rig(ColourFormat::Cmyk);
+    rig.frame(vec![Event::PointerMoved(RED)]);
+    assert!(rig.painted("#D42B48"));
+    assert!(rig.painted("cmyk(0%, 80%, 66%, 17%)"));
+    // It follows the pointer, onto the other monitor too.
+    rig.frame(vec![Event::PointerMoved(pos2(200.0, 100.0))]);
+    assert!(rig.painted("#5A5A5A"));
+    assert!(!rig.painted("#D42B48"));
+}
+
+#[test]
+fn a_click_picks_the_colour_shown() {
+    let mut rig = pick_rig(ColourFormat::Hex);
+    rig.frame(vec![Event::PointerMoved(RED)]);
+    assert!(rig.frame(vec![primary(RED, true)]).is_none());
+    match rig.frame(vec![primary(RED, false)]) {
+        Some(Outcome::Colour(c)) => assert_eq!(c, [212, 43, 72]),
+        other => panic!("expected a colour, got {other:?}"),
+    }
+}
+
+#[test]
+fn esc_is_the_pickers_only_key() {
+    let mut rig = pick_rig(ColourFormat::Hex);
+    rig.frame(vec![Event::PointerMoved(RED)]);
+    for key in [egui::Key::Z, egui::Key::Enter, egui::Key::ArrowLeft] {
+        assert!(rig.key(key, Modifiers::NONE).is_none());
+    }
+    rig.frame(vec![]);
+    assert!(rig.painted("#D42B48"), "Z does not take the loupe away");
+    assert!(matches!(
+        rig.key(egui::Key::Escape, Modifiers::NONE),
+        Some(Outcome::Cancel)
+    ));
 }

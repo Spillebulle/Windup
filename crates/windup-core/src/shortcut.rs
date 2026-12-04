@@ -123,6 +123,10 @@ impl Shortcut {
         Self::new(ShortcutModifiers::SUPER_SHIFT, "G")
     }
 
+    pub fn super_shift_c() -> Self {
+        Self::new(ShortcutModifiers::SUPER_SHIFT, "C")
+    }
+
     pub fn super_shift_x() -> Self {
         Self::new(ShortcutModifiers::SUPER_SHIFT, "X")
     }

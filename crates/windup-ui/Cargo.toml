@@ -18,6 +18,8 @@ rfd = { workspace = true }
 # `examples/make-art.rs` sets the wordmark in the installer pictures. Already in
 # the tree through epaint, so this adds nothing to the build.
 [dev-dependencies]
+# Tests must never write the real settings (see windup-core).
+windup-core = { workspace = true, features = ["test-dirs"] }
 ab_glyph = "0.2"
 # `examples/capture-view.rs` opens a window. eframe brings wgpu without a
 # backend; the desktop crate enables them through this same dependency.

@@ -362,6 +362,9 @@ impl Background {
             Command::Screenshot => {
                 self.start_capture(ToolId::Screenshot, CaptureMode::Screenshot, config);
             }
+            Command::PickColour => {
+                self.start_capture(ToolId::ColourPicker, CaptureMode::Screenshot, config);
+            }
             Command::Record => self.record_command(config, shared, commands),
             // The session keys act on whichever session runs.
             Command::RecordPause => self.pause_live(),

@@ -22,6 +22,9 @@
 //! and Start ends the session with them. The same editor also opens on one
 //! step's picture ([`Session::edit_image`]), where Copy and Save both give
 //! the whole picture back with the edits burned in.
+//!
+//! The Colour picker is a session too ([`Session::pick_colour`]): the frozen
+//! screen and the loupe, where a click ends it with the pixel's colour.
 
 use image::RgbaImage;
 
@@ -30,6 +33,7 @@ use super::geometry::{DRect, DesktopShot, MonitorShot};
 use super::pick::{Tween, WindowRect, edge_rect, window_at};
 use super::raster::render;
 use super::selection::{Handle, MIN_DRAG, Selection};
+use crate::colour::ColourFormat;
 use crate::config::{ScreenshotConfig, StepsConfig, TargetKind, ToolSizes, VideoConfig};
 use crate::steps::options::{MarkerKind, StepTrigger};
 use crate::video::pcm::GIF_HAS_NO_SOUND;
@@ -75,16 +79,20 @@ pub enum Outcome {
     },
     /// A step's picture as edited, the whole of it.
     StepDone(RgbaImage),
+    /// The colour picked from the screen.
+    Colour([u8; 3]),
     Cancel,
 }
 
-/// What the session is for: a capture from the frozen desktop, or editing
-/// one step's picture.
+/// What the session is for: a capture from the frozen desktop, editing one
+/// step's picture, or picking a colour.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Purpose {
     #[default]
     Capture,
     StepEdit,
+    /// Nothing but the loupe: a click takes the colour, Esc cancels.
+    PickColour,
 }
 
 /// What a Steps session is asked to be, as picked on the bar.
@@ -168,6 +176,8 @@ enum Grab {
     Selection,
     Transform,
     Draw,
+    /// The colour picker's button is down.
+    Pick,
 }
 
 pub struct Session {
@@ -201,6 +211,8 @@ pub struct Session {
     /// Steps' choices as picked.
     pub steps: StepsChoice,
     pub purpose: Purpose,
+    /// What a picked colour will be copied as, for the loupe to show.
+    pub colour_format: ColourFormat,
     /// The mode `target` belongs to: Screenshot or Video. Steps has none, so
     /// choosing it leaves the target as it was.
     target_owner: CaptureMode,
@@ -255,6 +267,7 @@ impl Session {
             availability,
             steps: StepsChoice::default(),
             purpose: Purpose::Capture,
+            colour_format: ColourFormat::default(),
             target_owner: CaptureMode::Screenshot,
             other_target: video.last_target,
             hover_target: None,
@@ -301,6 +314,28 @@ impl Session {
         s
     }
 
+    /// The Colour picker on the frozen desktop. It has no settings of the
+    /// screenshot's: `finish::remember` takes nothing from it.
+    pub fn pick_colour(shot: DesktopShot, format: ColourFormat) -> Session {
+        let mut s = Session::new(
+            shot,
+            Vec::new(),
+            &ScreenshotConfig::default(),
+            &VideoConfig::default(),
+            ModeAvailability::ALL,
+        );
+        s.purpose = Purpose::PickColour;
+        s.colour_format = format;
+        s
+    }
+
+    /// The colour a click at the pointer would pick now.
+    pub fn colour_at_pointer(&self) -> Option<[u8; 3]> {
+        let p = self.pointer?;
+        let [r, g, b, _] = self.sample((p[0], p[1]))?;
+        Some([r, g, b])
+    }
+
     /// Steps' choices from its settings.
     pub fn set_steps(&mut self, cfg: &StepsConfig) {
         self.steps = StepsChoice {
@@ -336,6 +371,9 @@ impl Session {
     /// click picks again.
     pub fn pointer_moved(&mut self, p: [f32; 2], now: f64) {
         self.pointer = Some(p);
+        if self.purpose == Purpose::PickColour {
+            return;
+        }
         let at = (p[0], p[1]);
         let target = match self.stage {
             Stage::Choosing if self.mode == CaptureMode::Steps => None,
@@ -363,6 +401,10 @@ impl Session {
 
     pub fn press(&mut self, p: [f32; 2], _mods: Mods) {
         self.pointer = Some(p);
+        if self.purpose == Purpose::PickColour {
+            self.grab = Grab::Pick;
+            return;
+        }
         let at = (p[0], p[1]);
         match self.stage {
             Stage::Choosing => {
@@ -380,15 +422,15 @@ impl Session {
         self.pointer = Some(p);
         let at = (p[0], p[1]);
         match self.grab {
-            Grab::Nothing => {}
+            Grab::Nothing | Grab::Pick => {}
             Grab::Selection => self.selection.drag_to(at, self.shot.bounds()),
             Grab::Transform => self.doc.transform_to(at, mods.shift),
             Grab::Draw => self.extend_draft(at, mods.shift),
         }
     }
 
-    /// Always `None` today; kept so a release can end the session later
-    /// without the view changing.
+    /// Ends the session when it picks a colour: on the release, so the whole
+    /// click stays on the overlay and none of it reaches what is under it.
     pub fn release(&mut self, p: [f32; 2], _mods: Mods) -> Option<Outcome> {
         self.pointer = Some(p);
         let grab = std::mem::replace(&mut self.grab, Grab::Nothing);
@@ -412,6 +454,7 @@ impl Session {
             }
             Grab::Transform => self.doc.end_transform(),
             Grab::Draw => self.commit_draft(),
+            Grab::Pick => return self.colour_at_pointer().map(Outcome::Colour),
             Grab::Nothing => {
                 if self.stage == Stage::Choosing
                     && self.mode != CaptureMode::Steps
@@ -541,6 +584,9 @@ impl Session {
     // --- actions -----------------------------------------------------------
 
     pub fn act(&mut self, a: Action) -> Option<Outcome> {
+        if self.purpose == Purpose::PickColour {
+            return (a == Action::Cancel).then_some(Outcome::Cancel);
+        }
         let editing = self.stage == Stage::Editing;
         let ready = self.stage == Stage::Ready;
         let choosing = self.stage == Stage::Choosing;
@@ -807,9 +853,7 @@ impl Session {
     /// The frozen pixel under `at`, sampled at its monitor's own scale.
     fn sample(&self, at: (f32, f32)) -> Option<[u8; 4]> {
         let m = &self.shot.monitors[self.shot.monitor_at(at.0, at.1)?];
-        let ppu = m.px_per_unit();
-        let x = (((at.0 - m.layout.x) * ppu) as u32).min(m.image.width().saturating_sub(1));
-        let y = (((at.1 - m.layout.y) * ppu) as u32).min(m.image.height().saturating_sub(1));
+        let (x, y) = m.pixel_at(at.0, at.1);
         let [r, g, b, _] = m.image.get_pixel(x, y).0;
         Some([r, g, b, 255])
     }
@@ -1077,6 +1121,70 @@ mod tests {
         let mut s = session(TargetKind::Area);
         assert!(matches!(s.act(Action::Cancel), Some(Outcome::Cancel)));
         let mut s = editing();
+        assert!(matches!(s.act(Action::Cancel), Some(Outcome::Cancel)));
+    }
+
+    fn picking() -> Session {
+        let mut shot = shot();
+        // Desktop (110.6, 20.2) is pixel (21, 40) of the 2x monitor.
+        shot.monitors[1]
+            .image
+            .put_pixel(21, 40, Rgba([0xD4, 0x2B, 0x48, 255]));
+        Session::pick_colour(shot, ColourFormat::Hex)
+    }
+
+    #[test]
+    fn a_click_picks_the_pixel_under_the_pointer_at_its_monitors_scale() {
+        let mut s = picking();
+        assert_eq!(s.colour_at_pointer(), None, "no pointer yet");
+        s.pointer_moved([110.6, 20.2], 0.0);
+        assert_eq!(s.colour_at_pointer(), Some([0xD4, 0x2B, 0x48]));
+        s.press([110.6, 20.2], NONE);
+        match s.release([110.6, 20.2], NONE) {
+            Some(Outcome::Colour(c)) => assert_eq!(c, [0xD4, 0x2B, 0x48]),
+            other => panic!("expected a colour, got {other:?}"),
+        }
+        // Pressed there and let go elsewhere: the one under the release,
+        // which is what the loupe then shows.
+        let mut s = picking();
+        s.press([110.6, 20.2], NONE);
+        s.drag([50.0, 50.0], NONE);
+        assert!(matches!(
+            s.release([50.0, 50.0], NONE),
+            Some(Outcome::Colour([200, 10, 10]))
+        ));
+    }
+
+    #[test]
+    fn a_release_without_a_press_or_off_every_monitor_picks_nothing() {
+        let mut s = picking();
+        assert!(s.release([50.0, 50.0], NONE).is_none());
+        s.press([50.0, 50.0], NONE);
+        assert!(s.release([50.0, 500.0], NONE).is_none());
+    }
+
+    #[test]
+    fn the_colour_picker_only_picks_and_cancels() {
+        let mut s = picking();
+        s.pointer_moved([50.0, 50.0], 0.0);
+        for a in [
+            Action::Copy,
+            Action::Save,
+            Action::SelectAll,
+            Action::ToggleLoupe,
+            Action::SetMode(CaptureMode::Video),
+            Action::SetTarget(TargetKind::Window),
+            Action::SetTool(Tool::Pen),
+            Action::Record,
+            Action::StartSteps,
+        ] {
+            assert!(s.act(a).is_none(), "{a:?}");
+        }
+        drag_area(&mut s, [10.0, 10.0], [60.0, 60.0]);
+        s.scroll(3.0, 0.0);
+        assert_eq!(s.stage, Stage::Choosing);
+        assert_eq!(s.mode, CaptureMode::Screenshot);
+        assert!(s.selection.rect.is_none() && s.hover.is_none());
         assert!(matches!(s.act(Action::Cancel), Some(Outcome::Cancel)));
     }
 

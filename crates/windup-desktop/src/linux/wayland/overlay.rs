@@ -223,6 +223,7 @@ impl State {
                 Outcome::Record { .. } => "record",
                 Outcome::Steps { .. } => "steps",
                 Outcome::StepDone(_) => "step edited",
+                Outcome::Colour(_) => "colour picked",
                 Outcome::Cancel if open_settings => "settings",
                 Outcome::Cancel => "cancel",
             }

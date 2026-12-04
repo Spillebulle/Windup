@@ -161,6 +161,7 @@ impl eframe::App for App {
                         Outcome::StepDone(img) => {
                             println!("Step edited {}x{}", img.width(), img.height())
                         }
+                        Outcome::Colour(c) => println!("Colour {c:?}"),
                         Outcome::Cancel => println!("Cancel"),
                     }
                     println!("Starting again.");
