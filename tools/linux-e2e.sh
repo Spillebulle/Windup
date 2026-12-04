@@ -435,15 +435,21 @@ sway_record_live() {
     rm -rf "$videos"/Windup
 }
 
+# The pixels of the $2 rectangle (WxH+X+Y) of the picture $1, as a checksum.
+pixels() {
+    convert "$1" -crop "$2" +repage rgb:- 2>/dev/null | cksum
+}
+
 # Whether the outline of the area at 300,200 is in picture $2 and was not in
-# $1: the line two and three pixels left of it and above it, the pixel beside
-# it left alone, and nothing inside the area, which is what is recorded.
+# $1: the line two and three pixels left of it and above it, and nothing in
+# the pixel beside it or inside the area, which is what is recorded. A dash is
+# looked at with the gap after it, since one of them can be the background's
+# own colour.
 outlined() {
-    [ "$(pixel "$1" 298 350)" != "$(pixel "$2" 298 350)" ] &&
-        [ "$(pixel "$1" 500 198)" != "$(pixel "$2" 500 198)" ] &&
-        [ "$(pixel "$1" 299 350)" = "$(pixel "$2" 299 350)" ] &&
-        [ "$(pixel "$1" 300 350)" = "$(pixel "$2" 300 350)" ] &&
-        [ "$(pixel "$1" 500 200)" = "$(pixel "$2" 500 200)" ]
+    [ "$(pixels "$1" 2x16+297+350)" != "$(pixels "$2" 2x16+297+350)" ] &&
+        [ "$(pixels "$1" 16x2+680+197)" != "$(pixels "$2" 16x2+680+197)" ] &&
+        [ "$(pixels "$1" 2x16+299+350)" = "$(pixels "$2" 2x16+299+350)" ] &&
+        [ "$(pixels "$1" 16x2+680+199)" = "$(pixels "$2" 16x2+680+199)" ]
 }
 
 # The outline stays round a dragged area while it is recorded, outside it,
@@ -454,30 +460,19 @@ sway_outline() {
     started=$(grep -c "recording: started" "$log")
     over=$(grep -c "recording: over" "$log")
     shown=$(grep -c "capture: output 0 shown" "$log")
-    swaymsg seat seat0 cursor set 900 800 >/dev/null
-    sleep 0.3
     grim "$before"
+    keys_later 6000 -k Return
     "$bin" --record
     wait_for 150 sh -c '[ "$(grep -c "capture: output 0 shown" "$1")" -gt "$2" ]' _ "$log" "$shown"
-    sleep 0.5
-    swaymsg seat seat0 cursor set 300 200 >/dev/null
-    sleep 0.2
-    swaymsg seat seat0 cursor press button1 >/dev/null
-    sleep 0.2
-    swaymsg seat seat0 cursor set 500 400 >/dev/null
-    sleep 0.2
-    swaymsg seat seat0 cursor set 700 500 >/dev/null
-    sleep 0.2
-    swaymsg seat seat0 cursor release button1 >/dev/null
-    sleep 0.4
+    python3 "$(dirname "$0")/virtual-drag.py" 1600 1000 300 200 700 500
     grim "$art/wayland-outline-dragged.png"
-    wtype -k Return
+    wait $keys_pid
     if ! wait_for 150 sh -c '[ "$(grep -c "recording: started" "$1")" -gt "$2" ]' _ "$log" "$started"; then
         bad "wayland: a dragged area was not recorded"
         grep -E "capture|recording" "$log" | tail -20
+        wtype -k Escape
         return
     fi
-    swaymsg seat seat0 cursor set 900 800 >/dev/null
     sleep 1
     grim "$during"
     if outlined "$before" "$during"; then
@@ -492,7 +487,7 @@ sway_outline() {
     wtype -k Escape
     sleep 0.4
     grim "$after"
-    if [ "$(pixel "$before" 298 350)" = "$(pixel "$after" 298 350)" ]; then
+    if [ "$(pixels "$before" 2x16+297+350)" = "$(pixels "$after" 2x16+297+350)" ]; then
         ok "wayland: the outline goes when the recording stops"
     else
         bad "wayland: the outline is still there after the recording"
@@ -575,7 +570,7 @@ x11_record_cancel() {
     xdotool key Escape
     sleep 0.4
     import -window root "$art/x11-outline-after.png"
-    if [ "$(pixel "$art/x11-outline-before.png" 298 350)" = "$(pixel "$art/x11-outline-after.png" 298 350)" ]; then
+    if [ "$(pixels "$art/x11-outline-before.png" 2x16+297+350)" = "$(pixels "$art/x11-outline-after.png" 2x16+297+350)" ]; then
         ok "x11: the outline goes with the recording"
     else
         bad "x11: the outline is still there after the recording"
