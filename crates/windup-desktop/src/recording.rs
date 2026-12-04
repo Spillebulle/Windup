@@ -29,6 +29,7 @@
 //! (`SetWindowRgn`) is the bar alone, widened to the room only while a
 //! button is hovered and its tooltip due ([`hit_rect`]).
 
+use crate::outline::Outline;
 use crate::overlay::{
     hide_overlay, make_tool_window, monitor_scale, place_overlay, points_rect, reduced_motion,
 };
@@ -70,6 +71,8 @@ pub(crate) struct Rec {
     pending: Option<(Ask, BarPlan)>,
     plan: Option<BarPlan>,
     bar: Option<Bar>,
+    /// Round the recorded area, from Record until it is stopped.
+    outline: Option<Outline>,
     /// The window was closed while recording: the recording was stopped,
     /// and the app closes once it is saved.
     quit_when_over: bool,
@@ -538,6 +541,15 @@ impl WindupApp {
         if let Some((ask, plan)) = self.rec.pending.take()
             && self.rec.live.start(ask)
         {
+            let scale = monitor_scale(plan.rect).unwrap_or(ctx.pixels_per_point());
+            let (a, u) = (p.accent, p.accent_underlay());
+            self.rec.outline = Outline::open(
+                plan.rect,
+                &plan.monitors,
+                scale,
+                [a.r(), a.g(), a.b()],
+                [u.r(), u.g(), u.b()],
+            );
             self.rec.plan = Some(plan);
         }
         self.drive_steps(ctx);
@@ -635,7 +647,9 @@ impl WindupApp {
         ctx.request_repaint();
     }
 
+    /// The bar, and with it the outline: they end together.
     fn close_bar(&mut self) {
+        self.rec.outline = None;
         if self.rec.bar.take().is_some() {
             hide_overlay(BAR_TITLE);
         }

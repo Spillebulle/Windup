@@ -36,7 +36,7 @@
 //! and so on, like every Wayland hotkey, and act on whichever session runs.
 
 use super::wayland::{
-    CaptureEnd, CaptureSetup, LayerConceal, NoticeSetup, RecBarSetup, Service, Shared,
+    CaptureEnd, CaptureSetup, LayerConceal, NoticeSetup, OutlineSetup, RecBarSetup, Service, Shared,
 };
 use super::{Background, copy_image, cosmic, popup_setup, portal, window};
 use crate::capture::gate::{Gate, Reply};
@@ -387,6 +387,7 @@ impl Background {
                 self.capture.gate.recording();
                 self.capture.rec_rect = Some(*rect);
                 self.capture.motion = Some(portal::ask_reduced_motion());
+                self.open_outline(*rect, config);
             }
         }
         if end.open_settings {
@@ -597,9 +598,28 @@ impl Background {
         }
     }
 
+    /// The bar, and with it the outline: they end together.
     fn close_recbar(&self) {
         if let Some(service) = &self.runtime.service {
             service.close_recbar();
+            service.close_outline();
+        }
+    }
+
+    /// The outline round the recorded area, from Record until it is stopped.
+    /// It is outside the area, so it need not wait for the recording to run.
+    fn open_outline(&self, rect: DRect, config: &Config) {
+        if self.runtime.plan.host != Host::Layer {
+            return;
+        }
+        if let Some(service) = &self.runtime.service {
+            let p = popup_setup(config).palette;
+            let (a, u) = (p.accent, p.accent_underlay());
+            service.open_outline(OutlineSetup {
+                rect,
+                accent: [a.r(), a.g(), a.b()],
+                under: [u.r(), u.g(), u.b()],
+            });
         }
     }
 

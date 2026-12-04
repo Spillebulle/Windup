@@ -112,6 +112,9 @@ impl OutputHandler for State {
 
 impl LayerShellHandler for State {
     fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, layer: &LayerSurface) {
+        if self.outline_closed(layer) {
+            return;
+        }
         if self.pane_of(layer.wl_surface()).is_some() {
             self.pane_closed(layer.wl_surface());
         } else {
@@ -127,6 +130,9 @@ impl LayerShellHandler for State {
         configure: LayerSurfaceConfigure,
         _: u32,
     ) {
+        if self.outline_configured(layer) {
+            return;
+        }
         let (w, h) = configure.new_size;
         if self.pane_of(layer.wl_surface()).is_some() {
             self.pane_configured(layer.wl_surface(), Some((w, h)));

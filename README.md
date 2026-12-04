@@ -88,8 +88,8 @@ Ctrl+Shift+S skips the bar and opens a screenshot in the editor at once.
 Press Win+Shift+R (Super+Shift+R) and the capture bar opens ready to record:
 pick an area, a window or the whole screen, and the frame rate, the bitrate
 and whether to record the computer's sound or the microphone, both off until
-you turn them on. A small bar with a timer, pause and stop stays out of the
-picture while you record. Press the same keys again to stop, Win+Shift+P to
+you turn them on. The outline round the area stays while you record, and a
+small bar has a timer, pause and stop; neither is in the picture. Press the same keys again to stop, Win+Shift+P to
 pause, Esc to throw the recording away. The file lands in Videos, Windup, as
 MP4 unless you choose WebM, MOV, MKV or a GIF, encoded on the graphics card
 where it can be. The Video settings pane has the codec, the encoder and the

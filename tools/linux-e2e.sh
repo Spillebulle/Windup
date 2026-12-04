@@ -435,11 +435,77 @@ sway_record_live() {
     rm -rf "$videos"/Windup
 }
 
+# Whether the outline of the area at 300,200 is in picture $2 and was not in
+# $1: the line two and three pixels left of it and above it, the pixel beside
+# it left alone, and nothing inside the area, which is what is recorded.
+outlined() {
+    [ "$(pixel "$1" 298 350)" != "$(pixel "$2" 298 350)" ] &&
+        [ "$(pixel "$1" 500 198)" != "$(pixel "$2" 500 198)" ] &&
+        [ "$(pixel "$1" 299 350)" = "$(pixel "$2" 299 350)" ] &&
+        [ "$(pixel "$1" 300 350)" = "$(pixel "$2" 300 350)" ] &&
+        [ "$(pixel "$1" 500 200)" = "$(pixel "$2" 500 200)" ]
+}
+
+# The outline stays round a dragged area while it is recorded, outside it,
+# and goes when the recording is stopped.
+sway_outline() {
+    local log=$art/wayland-windup.log before=$art/wayland-outline-before.png
+    local during=$art/wayland-outline.png after=$art/wayland-outline-after.png started over shown
+    started=$(grep -c "recording: started" "$log")
+    over=$(grep -c "recording: over" "$log")
+    shown=$(grep -c "capture: output 0 shown" "$log")
+    swaymsg seat seat0 cursor set 900 800 >/dev/null
+    sleep 0.3
+    grim "$before"
+    "$bin" --record
+    wait_for 150 sh -c '[ "$(grep -c "capture: output 0 shown" "$1")" -gt "$2" ]' _ "$log" "$shown"
+    sleep 0.5
+    swaymsg seat seat0 cursor set 300 200 >/dev/null
+    sleep 0.2
+    swaymsg seat seat0 cursor press button1 >/dev/null
+    sleep 0.2
+    swaymsg seat seat0 cursor set 500 400 >/dev/null
+    sleep 0.2
+    swaymsg seat seat0 cursor set 700 500 >/dev/null
+    sleep 0.2
+    swaymsg seat seat0 cursor release button1 >/dev/null
+    sleep 0.4
+    grim "$art/wayland-outline-dragged.png"
+    wtype -k Return
+    if ! wait_for 150 sh -c '[ "$(grep -c "recording: started" "$1")" -gt "$2" ]' _ "$log" "$started"; then
+        bad "wayland: a dragged area was not recorded"
+        grep -E "capture|recording" "$log" | tail -20
+        return
+    fi
+    swaymsg seat seat0 cursor set 900 800 >/dev/null
+    sleep 1
+    grim "$during"
+    if outlined "$before" "$during"; then
+        ok "wayland: the outline stays while recording, outside the area"
+    else
+        bad "wayland: no outline round the recorded area, or it is in it"
+        grep -E "outline" "$log"
+    fi
+    "$bin" --record-stop
+    wait_for 300 sh -c '[ "$(grep -c "recording: over" "$1")" -gt "$2" ]' _ "$log" "$over"
+    sleep 0.6
+    wtype -k Escape
+    sleep 0.4
+    grim "$after"
+    if [ "$(pixel "$before" 298 350)" = "$(pixel "$after" 298 350)" ]; then
+        ok "wayland: the outline goes when the recording stops"
+    else
+        bad "wayland: the outline is still there after the recording"
+    fi
+    rm -rf "$home"/Videos/Windup
+}
+
 # Esc cancels a recording from anywhere: on X11 the recording's keys are
 # grabbed from its start to its end. Super+Shift+R (the Video default) opens
-# the launcher in Video, Ctrl+A takes the whole screen and Enter records it;
-# Escape, pressed with the recorded screen in front, must throw the recording
-# away and leave no file in the Videos folder.
+# the launcher in Video, a drag takes an area and Enter records it, with its
+# outline round it; Escape, pressed with the recorded screen in front, must
+# throw the recording away, outline and all, and leave no file in the Videos
+# folder.
 x11_record_cancel() {
     local videos=$home/Videos log=$art/x11-windup.log
     mkdir -p "$videos" "$XDG_CONFIG_HOME"
@@ -449,9 +515,20 @@ x11_record_cancel() {
         bad "x11: the encoder probe did not finish; no recording case"
         return
     fi
+    xdotool mousemove 900 600
+    sleep 0.3
+    import -window root "$art/x11-outline-before.png"
     xdotool key super+shift+r
     sleep 2
-    xdotool key ctrl+a
+    xdotool mousemove 300 200
+    sleep 0.2
+    xdotool mousedown 1
+    sleep 0.2
+    xdotool mousemove 500 400
+    sleep 0.2
+    xdotool mousemove 700 500
+    sleep 0.2
+    xdotool mouseup 1
     sleep 0.4
     xdotool key Return
     if wait_for 150 grep -q "recording: started" "$log"; then
@@ -466,7 +543,15 @@ x11_record_cancel() {
     else
         bad "x11: the recording's keys were not grabbed"
     fi
+    xdotool mousemove 900 600
     sleep 1.5
+    import -window root "$art/x11-outline.png"
+    if outlined "$art/x11-outline-before.png" "$art/x11-outline.png"; then
+        ok "x11: the outline stays while recording, outside the area"
+    else
+        bad "x11: no outline round the recorded area, or it is in it"
+        grep -E "outline" "$log"
+    fi
     xdotool key Escape
     if wait_for 150 grep -q "recording: cancelled" "$log" &&
         wait_for 150 grep -q "recording: over (None)" "$log"; then
@@ -489,6 +574,12 @@ x11_record_cancel() {
     # Put the notice away.
     xdotool key Escape
     sleep 0.4
+    import -window root "$art/x11-outline-after.png"
+    if [ "$(pixel "$art/x11-outline-before.png" 298 350)" = "$(pixel "$art/x11-outline-after.png" 298 350)" ]; then
+        ok "x11: the outline goes with the recording"
+    else
+        bad "x11: the outline is still there after the recording"
+    fi
     rm -rf "$videos"/Windup
 }
 
@@ -763,6 +854,7 @@ EOF
     fi
 
     sway_record_live
+    sway_outline
     sway_steps
 
     # A second `windup` does not start a second copy; it opens settings.

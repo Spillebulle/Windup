@@ -4,7 +4,8 @@
 //!
 //! - `popup.rs`: the clipboard popup;
 //! - `overlay.rs`: the capture overlay, `notice.rs` the notice card,
-//!   `recbar.rs` the recording bar, and `pane.rs` the surfaces they draw on;
+//!   `recbar.rs` the recording bar, `outline.rs` the outline round the
+//!   recorded area, and `pane.rs` the surfaces they draw on;
 //! - `gpu.rs`: the device they share, and putting a frame on a surface;
 //! - `handlers.rs`: what the compositor says, sent on to the right one.
 //!
@@ -15,6 +16,7 @@ mod clip;
 mod gpu;
 mod handlers;
 mod notice;
+mod outline;
 mod overlay;
 mod pane;
 mod popup;
@@ -24,6 +26,7 @@ mod vkbd;
 
 pub use clip::Payload;
 pub use notice::NoticeSetup;
+pub use outline::OutlineSetup;
 pub use overlay::{CaptureEnd, CaptureSetup};
 pub use popup::PopupSetup;
 pub use recbar::{LayerConceal, RecBarSetup};
@@ -128,6 +131,10 @@ pub enum Request {
     OpenRecBar(Box<RecBarSetup>),
     /// Take the recording bar down.
     CloseRecBar,
+    /// Show the outline round the recorded area (the layer host's).
+    OpenOutline(OutlineSetup),
+    /// Take the outline down.
+    CloseOutline,
     /// Hide the bar for a Steps shot, or show it again; the sender is told
     /// once that is done.
     ConcealRecBar {
@@ -261,6 +268,14 @@ impl Service {
         self.send(Request::CloseRecBar);
     }
 
+    pub fn open_outline(&self, setup: OutlineSetup) {
+        self.send(Request::OpenOutline(setup));
+    }
+
+    pub fn close_outline(&self) {
+        self.send(Request::CloseOutline);
+    }
+
     /// Hides the bar (`hide`) or shows it again. The receiver hears once
     /// it is done: after the compositor's next frame callback, or 100 ms;
     /// at once when there is no bar or the thread is gone.
@@ -320,6 +335,8 @@ pub struct State {
     overlay: Option<overlay::Overlay>,
     notice: Option<notice::Notice>,
     recbar: Option<recbar::RecBar>,
+    /// The strips round the recorded area; empty while nothing is recorded.
+    outline: Vec<outline::Strip>,
     pane_redraw_queued: bool,
     /// The modifiers held, for the overlay and the notice.
     pane_modifiers: egui::Modifiers,
@@ -417,6 +434,7 @@ impl State {
             overlay: None,
             notice: None,
             recbar: None,
+            outline: Vec::new(),
             pane_redraw_queued: false,
             pane_modifiers: egui::Modifiers::default(),
         };
@@ -485,6 +503,8 @@ impl State {
             Request::Notice(setup) => self.open_notice(*setup),
             Request::OpenRecBar(setup) => self.open_recbar(*setup),
             Request::CloseRecBar => self.close_recbar(),
+            Request::OpenOutline(setup) => self.open_outline(setup),
+            Request::CloseOutline => self.close_outline(),
             Request::ConcealRecBar { hide, done } => self.conceal_recbar(hide, done),
             Request::RecBarChanged => self.queue_pane_redraw(),
         }

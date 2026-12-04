@@ -46,7 +46,7 @@ wayland-protocols-misc = { version = "0.3", features = ["client"] }
 raw-window-handle = "0.6"
 egui-wgpu = "0.32"
 pollster = "0.4"
-x11rb = { version = "0.13", features = ["randr", "xinput"] }
+x11rb = { version = "0.13", features = ["randr", "shape", "xinput"] }
 rustix = { version = "1", features = ["fs", "process", "pipe", "event"] }
 # Clicks on Wayland while recording steps: the pointer devices' events.
 evdev = "0.13"

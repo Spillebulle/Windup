@@ -5,6 +5,7 @@ pub mod avail;
 pub mod command;
 pub mod compose;
 pub mod format;
+pub mod outline;
 pub mod pacing;
 pub mod pcm;
 pub mod place;

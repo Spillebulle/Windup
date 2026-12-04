@@ -7,6 +7,7 @@ mod cursor;
 mod hotkey;
 #[cfg(target_os = "linux")]
 mod linux;
+mod outline;
 mod overlay;
 mod paste;
 mod platform;

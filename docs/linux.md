@@ -160,6 +160,9 @@ Where the frames come from depends on the desktop:
   area, or on another monitor when there is no room. On GNOME and Weston
   there is nowhere to put it, so there is no bar: Super+Shift+R stops the
   recording.
+- **The outline round the area** stays while recording, just outside it, and
+  clicks go through it. A side at the edge of the screen has none, nor does
+  any on GNOME and Weston.
 - **Sound** (the computer's and the microphone's) needs PipeWire.
 
 Esc always cancels a recording, where the desktop lets Windup hear it:

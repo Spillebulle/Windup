@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The outline round the area stays while you record it, so you can see what is in the picture. It sits just outside the area, is never in the recording, and clicks go through it. A side that lies along the edge of the screen has no line, and GNOME does not allow one.
 - On Linux, recording works again where the system has its own FFmpeg. The installed packages used that one instead of the FFmpeg that comes with Windup, and with FFmpeg 9.1, now in Arch and CachyOS, every recording stopped at once with "Recording stopped because the encoder failed."
 
 ## 0.4.7
