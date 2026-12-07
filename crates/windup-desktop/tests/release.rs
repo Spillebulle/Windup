@@ -86,17 +86,30 @@ const ASSETS: &[&str] = &[
 
 const DOWNLOADS: &str = "https://github.com/Spillebulle/Windup/releases/download/";
 
-/// The README names this release and links to each of its files. The links
-/// carry the version, so they cannot be written once and left.
+/// The files the README's download table links to: one per system and
+/// architecture. The other shapes of the same build (`.msi`, `.zip`, bare
+/// `.tar.gz`) are only on the release page (STYLE-GUIDE 17.1).
+const README_ASSETS: &[&str] = &[
+    "windup-setup-{v}-x64.exe",
+    "windup-setup-{v}-arm64.exe",
+    "windup_{v}_amd64.deb",
+    "windup-{v}-1.x86_64.rpm",
+    "windup-bin-{v}-1-x86_64.pkg.tar.zst",
+    "Windup-{v}-x86_64.AppImage",
+];
+
+/// The README names this release and links to each file of its download
+/// table. The links carry the version, so they cannot be written once and left.
 #[test]
 fn the_readme_links_to_every_file_of_this_release() {
     let version = env!("CARGO_PKG_VERSION");
     let text = read("README.md");
     assert!(
-        text.contains(&format!("**Windup {version}.**")),
-        "README.md's Install section does not say `**Windup {version}.**`"
+        text.contains(&format!("**Windup {version}**")),
+        "README.md's Download section does not say `**Windup {version}**`"
     );
-    for asset in ASSETS {
+    for asset in README_ASSETS {
+        assert!(ASSETS.contains(asset), "{asset} is not a file the release publishes");
         let link = format!("{DOWNLOADS}v{version}/{}", asset.replace("{v}", version));
         assert!(text.contains(&link), "README.md does not link to {link}");
     }
