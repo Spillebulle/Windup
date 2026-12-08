@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.10
+
+- In Steps, the review list no longer draws each step over the picture of the one before it, so every picture and its caption can be read.
+
 ## 0.4.9
 
 - New: a colour picker. Press Win+Shift+C (Super+Shift+C on Linux) and a magnifier follows the pointer, showing the colour under it with its hex and RGB values. Click to copy it, or press Esc to leave. It copies hex unless you choose RGB, HSL, HSV, CMYK or OKLCH in the settings.
