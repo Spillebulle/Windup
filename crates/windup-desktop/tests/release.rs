@@ -109,7 +109,10 @@ fn the_readme_links_to_every_file_of_this_release() {
         "README.md's Download section does not say `**Windup {version}**`"
     );
     for asset in README_ASSETS {
-        assert!(ASSETS.contains(asset), "{asset} is not a file the release publishes");
+        assert!(
+            ASSETS.contains(asset),
+            "{asset} is not a file the release publishes"
+        );
         let link = format!("{DOWNLOADS}v{version}/{}", asset.replace("{v}", version));
         assert!(text.contains(&link), "README.md does not link to {link}");
     }

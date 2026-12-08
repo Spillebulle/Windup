@@ -365,26 +365,29 @@ impl ReviewView {
             draft.clone_from(&step.caption);
         }
         let text_rect = field.shrink2(vec2(metrics::S3, metrics::S2));
-        let changed = ui
-            .scope_builder(UiBuilder::new().max_rect(text_rect), |ui| {
-                ui.set_clip_rect(text_rect.intersect(ui.clip_rect()));
-                ui.add(
-                    TextEdit::multiline(draft)
-                        .id(id)
-                        .frame(false)
-                        .font(FontId::proportional(text::BODY))
-                        .text_color(p.text)
-                        .hint_text(
-                            RichText::new("Add a caption")
-                                .font(FontId::proportional(text::BODY))
-                                .color(p.placeholder),
-                        )
-                        .desired_width(text_rect.width())
-                        .min_size(text_rect.size()),
-                )
-                .changed()
-            })
-            .inner;
+        // A child, not a scope: a scope's space is allocated in the list
+        // after the row, which in a top-down layout moved the cursor back up
+        // to the caption's bottom and laid the next row over this picture.
+        let mut caption = ui.new_child(UiBuilder::new().max_rect(text_rect));
+        let changed = {
+            let ui = &mut caption;
+            ui.set_clip_rect(text_rect.intersect(ui.clip_rect()));
+            ui.add(
+                TextEdit::multiline(draft)
+                    .id(id)
+                    .frame(false)
+                    .font(FontId::proportional(text::BODY))
+                    .text_color(p.text)
+                    .hint_text(
+                        RichText::new("Add a caption")
+                            .font(FontId::proportional(text::BODY))
+                            .color(p.placeholder),
+                    )
+                    .desired_width(text_rect.width())
+                    .min_size(text_rect.size()),
+            )
+            .changed()
+        };
         if changed {
             out.push(ReviewAction::Caption(i, draft.clone()));
         }

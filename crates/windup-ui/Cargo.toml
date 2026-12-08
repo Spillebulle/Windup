@@ -24,3 +24,6 @@ ab_glyph = "0.2"
 # `examples/capture-view.rs` opens a window. eframe brings wgpu without a
 # backend; the desktop crate enables them through this same dependency.
 wgpu = { workspace = true }
+# `tests/shots.rs` renders the README's pictures offscreen. The same 0.32 as
+# egui; Heft pins it the same way.
+egui_kittest = { version = "0.32", features = ["wgpu"] }

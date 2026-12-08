@@ -7,6 +7,8 @@
 
 <p align="center">Small tools behind a <b>hotkey</b> for Windows and Linux: clipboard history, plain-text paste, screenshots, screen recording, step-by-step guides and a colour picker.</p>
 
+![The Windup settings window on Tools overview: the seven tools, each with its shortcut and an on switch](docs/images/window.png)
+
 ## Download
 
 **Windup 0.4.9** · [All files and checksums](https://github.com/Spillebulle/Windup/releases/latest)
@@ -38,35 +40,59 @@ To build from source, see [`docs/building.md`](docs/building.md).
 
 ## Clipboard history
 
+<img src="docs/images/clipboard.png" alt="The clipboard history popup: a search field above recent text and picture entries" align="right" width="270">
+
 Win+V (Super+V on Linux) opens everything you have copied at your cursor, images included, and pastes the entry you
 pick into the window you were in. It replaces the Windows clipboard panel, and copies a password manager marks as
 secret are never recorded on Linux.
 
+<br clear="right">
+
 ## Paste plain text
+
+<img src="docs/images/paste-plain.png" alt="The Paste plain text settings: the on switch and the Win+Shift+V shortcut" align="right" width="300">
 
 Win+Shift+V (Super+Shift+V) pastes the clipboard with its fonts, colours and links stripped, for copying out of a web
 page or a document into anything that would otherwise keep the formatting.
 
+<br clear="right">
+
 ## Screenshots
+
+<img src="docs/images/editor.png" alt="The screenshot editor over a frozen screen: a note with its heading boxed and two lines blurred, under the tool bar" align="right" width="300">
 
 Print Screen freezes the screen under a capture bar: drag an area, click a window or take the whole screen, then draw,
 box, blur or mosaic it and copy or save it. Ctrl+Shift+S skips the bar and opens the editor at once.
 
+<br clear="right">
+
 ## Screen recording
+
+<img src="docs/images/recording.png" alt="The capture bar in Video mode over a selected area: target, frame rate, quality, sound, microphone and Record" align="right" width="300">
 
 Win+Shift+R (Super+Shift+R) records an area, a window or the whole screen, with the computer's sound or the microphone
 if you turn them on. The file lands in Videos, Windup, as MP4, WebM, MOV, MKV or a GIF, encoded on the graphics card
 where it can be.
 
+<br clear="right">
+
 ## Steps
+
+<img src="docs/images/steps.png" alt="The Steps review: three numbered steps, each a picture with its click marker and a caption, under the marker, format and Export controls" align="right" width="300">
 
 Win+Shift+G (Super+Shift+G) records a step-by-step guide: every click takes a picture with a marker where you clicked.
 Press it again to caption, trim or edit the steps, then export one web page, a PDF, Markdown or the numbered pictures.
 
+<br clear="right">
+
 ## Colour picker
+
+<img src="docs/images/colour-picker.png" alt="The colour picker magnifier over an orange swatch, with its hex and RGB values" align="right" width="270">
 
 Win+Shift+C (Super+Shift+C) puts a magnifier under the pointer with the colour beneath it. Click to copy it as hex, or
 as RGB, HSL, HSV, CMYK or OKLCH if the settings say so.
+
+<br clear="right">
 
 ## Shortcuts
 

@@ -17,6 +17,7 @@ cargo test -p windup-core capacity_limit_truncates_oldest_items   # single test
 cargo clippy --workspace --all-targets
 cargo fmt
 cargo run -p windup-ui --example make-art          # regenerate windup.ico, Linux hicolor PNGs + WiX bitmaps, then commit them
+cargo test -p windup-ui --test shots -- --ignored --nocapture   # re-render the README pictures into docs/images (see "README pictures")
 sh packaging/windows/package.sh 0.1.0 x64 target/release dist   # MSI + setup exe (needs WiX 5)
 sh packaging/linux/package.sh 0.1.0 amd64 target/release dist   # deb, rpm, Arch, AppImage (Linux)
 sh packaging/check.sh                              # Linux app id consistency
@@ -128,11 +129,17 @@ Every file Windup keeps is found through `Config::config_dir()` and `Config::cac
 
 GPL-3.0-or-later.
 
-## Missing pictures
+## README pictures
 
-The README has no screenshots yet. §17.1 wants a whole-window picture under the
-sentence (`docs/images/window.png`) and §17.3 a cropped one beside each feature
-(the clipboard popup, the paste-plain settings). They were not taken because the
-MSI Afterburner / RTSS overlay draws itself into every graphics backend and runs
-elevated; turn the OSD off before capturing. Do not capture the popup with real
-clipboard history in it.
+`docs/images/{window,paste-plain,editor,recording,steps,colour-picker}.png` are rendered offscreen from the real
+views by `crates/windup-ui/tests/shots.rs` (egui_kittest on wgpu, 100 % scale, dark), cropped, and written straight
+into `docs/images/`:
+
+```bash
+cargo test -p windup-ui --test shots -- --ignored --nocapture
+```
+
+Look at every picture before committing. Everything in them is made up in the test (the desktop, its text, the
+steps); never a real screen or real clipboard history. `clipboard.png` is the owner's own capture of the popup and
+is not rendered. Offscreen because the MSI Afterburner / RTSS overlay draws itself into every on-screen swapchain,
+so real window captures on the owner's machine are spoiled.
