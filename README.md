@@ -23,8 +23,9 @@
 
 ## Install
 
-| System | After downloading |
+| System | Install |
 |---|---|
+| Windows, Linux, with [Brokey](https://github.com/Spillebulle/Brokey) | Search for Windup and choose Install |
 | Ubuntu, Debian, Mint | `sudo apt install ./windup_0.4.9_amd64.deb` |
 | Fedora, openSUSE | `sudo dnf install ./windup-0.4.9-1.x86_64.rpm` |
 | Arch, CachyOS | `sudo pacman -U ./windup-bin-0.4.9-1-x86_64.pkg.tar.zst` |
