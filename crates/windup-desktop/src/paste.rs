@@ -87,12 +87,168 @@ pub fn populate_clipboard(entry: &ClipboardEntry) {
 }
 
 /// Puts a picture on the clipboard. False when the clipboard would not take it.
+///
+/// On Windows the picture also goes on as a file, as Win+Shift+S does:
+/// Windows Terminal's Ctrl+V pastes text or file paths and nothing for a
+/// bitmap alone, so a terminal app (Claude Code) only gets the picture
+/// through its path. The file failing leaves the picture copied.
 pub fn set_clipboard_image(img: image::RgbaImage) -> bool {
     let Ok(ctx) = ClipboardContext::new() else {
         return false;
     };
+    #[cfg(target_os = "windows")]
+    let file = picture_file::write(&img);
     let img = RustImageData::from_dynamic_image(image::DynamicImage::ImageRgba8(img));
-    ctx.set_image(img).is_ok()
+    if ctx.set_image(img).is_err() {
+        return false;
+    }
+    #[cfg(target_os = "windows")]
+    match file {
+        Ok(path) => {
+            if !picture_file::offer(&path) {
+                log::warn!("clipboard: could not add {} as a file", path.display());
+            }
+        }
+        Err(why) => log::warn!("clipboard: picture file not written: {why}"),
+    }
+    true
+}
+
+/// The copy of a copied picture that goes on the clipboard as a file.
+#[cfg(target_os = "windows")]
+mod picture_file {
+    use std::io::Write as _;
+    use std::path::{Path, PathBuf};
+    use std::time::{Duration, SystemTime};
+    use windup_core::capture::output;
+    use windup_core::config::{Config, ImageFormat};
+
+    /// How long a copy is kept: long enough for a paste, which reads it.
+    const KEEP: Duration = Duration::from_secs(24 * 60 * 60);
+
+    /// `<cache>/clipboard-files`.
+    fn dir() -> Option<PathBuf> {
+        Config::cache_dir().map(|d| d.join("clipboard-files"))
+    }
+
+    /// Writes the picture as `Windup <date> <time>.png` (the name a paste
+    /// into a folder gives it) and removes copies older than [`KEEP`].
+    pub(super) fn write(img: &image::RgbaImage) -> Result<PathBuf, String> {
+        let dir = dir().ok_or("no cache folder")?;
+        std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        prune(&dir, SystemTime::now());
+        // Fast compression: this runs on the UI thread, and the file only
+        // lives for a paste.
+        use image::codecs::png::{CompressionType, FilterType, PngEncoder};
+        let mut png = Vec::new();
+        img.write_with_encoder(PngEncoder::new_with_quality(
+            &mut png,
+            CompressionType::Fast,
+            FilterType::Adaptive,
+        ))
+        .map_err(|e| e.to_string())?;
+        let name = output::file_name_now("Windup {date} {time}", ImageFormat::Png);
+        for _ in 0..crate::capture::finish::SAVE_TRIES {
+            let path = output::unique_path(&dir, &name);
+            match std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&path)
+            {
+                Ok(mut f) => {
+                    return f
+                        .write_all(&png)
+                        .map(|()| path.clone())
+                        .map_err(|e| format!("{}: {e}", path.display()));
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(format!("{}: {e}", path.display())),
+            }
+        }
+        Err("no free file name".into())
+    }
+
+    /// Removes the PNGs in `dir` last written more than [`KEEP`] before `now`.
+    pub(super) fn prune(dir: &Path, now: SystemTime) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for e in entries.flatten() {
+            let path = e.path();
+            let old = e
+                .metadata()
+                .and_then(|m| m.modified())
+                .is_ok_and(|t| now.duration_since(t).is_ok_and(|age| age > KEEP));
+            if old
+                && path
+                    .extension()
+                    .is_some_and(|x| x.eq_ignore_ascii_case("png"))
+            {
+                let _ = std::fs::remove_file(&path);
+            }
+        }
+    }
+
+    /// `CF_HDROP`'s data for one file: a `DROPFILES` header (20 bytes,
+    /// wide names) and the path in UTF-16, ended by two NULs.
+    pub(super) fn drop_files(path: &Path) -> Vec<u8> {
+        use std::os::windows::ffi::OsStrExt as _;
+        const HEADER: u32 = 20;
+        let mut out = Vec::new();
+        out.extend_from_slice(&HEADER.to_le_bytes()); // pFiles
+        out.extend_from_slice(&[0; 8]); // pt
+        out.extend_from_slice(&0u32.to_le_bytes()); // fNC
+        out.extend_from_slice(&1u32.to_le_bytes()); // fWide
+        for u in path.as_os_str().encode_wide().chain([0, 0]) {
+            out.extend_from_slice(&u.to_le_bytes());
+        }
+        out
+    }
+
+    /// Adds the file to what is on the clipboard, leaving the rest. False
+    /// when the clipboard would not open or take it.
+    pub(super) fn offer(path: &Path) -> bool {
+        use windows_sys::Win32::Foundation::GlobalFree;
+        use windows_sys::Win32::System::DataExchange::{
+            CloseClipboard, OpenClipboard, SetClipboardData,
+        };
+        use windows_sys::Win32::System::Memory::{
+            GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock,
+        };
+        const CF_HDROP: u32 = 15;
+        let data = drop_files(path);
+        // SAFETY: the clipboard is opened before and closed after the one
+        // SetClipboardData; the memory is filled while locked, and freed
+        // only when the clipboard did not take it.
+        unsafe {
+            let mut opened = false;
+            for _ in 0..10 {
+                if OpenClipboard(std::ptr::null_mut()) != 0 {
+                    opened = true;
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            if !opened {
+                return false;
+            }
+            let mut ok = false;
+            let mem = GlobalAlloc(GMEM_MOVEABLE, data.len());
+            if !mem.is_null() {
+                let ptr = GlobalLock(mem);
+                if !ptr.is_null() {
+                    std::ptr::copy_nonoverlapping(data.as_ptr(), ptr as *mut u8, data.len());
+                    GlobalUnlock(mem);
+                    ok = !SetClipboardData(CF_HDROP, mem).is_null();
+                }
+                if !ok {
+                    GlobalFree(mem);
+                }
+            }
+            CloseClipboard();
+            ok
+        }
+    }
 }
 
 pub fn paste_entry_to_target(target: Target, entry: &ClipboardEntry) {
@@ -362,5 +518,66 @@ mod tests {
             assert!(keys.contains(&vk), "missing {vk:#x}");
         }
         assert!(!keys.contains(&0x56));
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn drop_files_is_a_wide_dropfiles_with_one_path() {
+        let d = picture_file::drop_files(std::path::Path::new(r"C:\a\b.png"));
+        assert_eq!(&d[0..4], &20u32.to_le_bytes());
+        assert_eq!(&d[16..20], &1u32.to_le_bytes());
+        let wide: Vec<u16> = d[20..]
+            .chunks(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        let mut want: Vec<u16> = r"C:\a\b.png".encode_utf16().collect();
+        want.extend([0, 0]);
+        assert_eq!(wide, want);
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn prune_removes_only_old_pngs() {
+        let dir = std::env::temp_dir().join(format!("windup-prune-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for n in ["a.png", "b.txt"] {
+            std::fs::write(dir.join(n), b"x").unwrap();
+        }
+        let day = std::time::Duration::from_secs(24 * 60 * 60);
+        let now = std::time::SystemTime::now();
+        picture_file::prune(&dir, now);
+        assert!(dir.join("a.png").exists(), "a fresh copy stays");
+        picture_file::prune(&dir, now + day * 2);
+        assert!(!dir.join("a.png").exists(), "an old copy goes");
+        assert!(dir.join("b.txt").exists(), "only pictures are removed");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn write_puts_a_png_in_the_cache() {
+        let img = image::RgbaImage::from_pixel(3, 2, image::Rgba([1, 2, 3, 255]));
+        let path = picture_file::write(&img).unwrap();
+        assert!(path.starts_with(windup_core::config::Config::cache_dir().unwrap()));
+        let back = image::open(&path).unwrap().to_rgba8();
+        assert_eq!(back, img);
+    }
+}
+
+/// Run by hand: replaces the real clipboard with a small picture, then check
+/// that it carries `CF_HDROP` beside `PNG` and the bitmap.
+#[cfg(all(test, target_os = "windows"))]
+mod live {
+    #[test]
+    #[ignore]
+    fn copied_picture_is_also_a_file() {
+        let img = image::RgbaImage::from_pixel(64, 64, image::Rgba([200, 90, 40, 255]));
+        assert!(super::set_clipboard_image(img));
+        let ctx = clipboard_rs::ClipboardContext::new().unwrap();
+        use clipboard_rs::Clipboard as _;
+        let files = ctx.get_files().unwrap();
+        assert_eq!(files.len(), 1, "{files:?}");
+        assert!(std::path::Path::new(&files[0]).exists());
+        println!("file on clipboard: {}", files[0]);
     }
 }

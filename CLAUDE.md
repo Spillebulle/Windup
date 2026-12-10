@@ -61,6 +61,8 @@ To type-check or clippy the Linux build from Windows: `cargo clippy --target x86
 
 **Pasting is a simulated Ctrl+V** (`paste.rs`), on a spawned thread: restore foreground to `target_hwnd`, wait for Enter/Win/V to be physically released (300 ms cap), sleep 60 ms for the target's message loop, then `SendInput`. Timing constants here are load-bearing.
 
+**A copied picture is also a file on Windows** (`paste::set_clipboard_image`): a PNG in `<cache>/clipboard-files/` (kept a day) is added as `CF_HDROP` beside clipboard-rs's PNG and bitmap, as Win+Shift+S does. Windows Terminal's Ctrl+V pastes only text or file paths, so without it a screenshot never reached a terminal app such as Claude Code. `cargo test -p windup-desktop copied_picture_is_also_a_file -- --ignored` checks it on the real clipboard.
+
 **Clipboard capture** is a 250 ms polling thread (`core/clipboard/monitor.rs`) — images take priority over text, deduped by a `DefaultHasher` hash / last-text comparison. History semantics are deliberate and covered by tests: re-copying an existing value **inserts a new entry at the front and never reorders** existing ones. Live settings reach that thread via `Arc<AtomicUsize>` / `Arc<AtomicBool>` mirrored from config every frame.
 
 **Persistence** goes through `directories::ProjectDirs("com", "spillebulle", "windup")`: `config.json`, `clipboard_history.json` (text, image thumbnails, and file names: each picture is `clipboard_images/<id>.png`, written once; the pictures kept in memory are capped at `IMAGE_BUDGET`, and a pre-0.4.2 file over `LEGACY_LIMIT` is renamed aside unread), and `themes/`. `Config::save()` is called eagerly by the setters, so settings changes persist immediately; history is written when `(len, newest_id)` changes.
