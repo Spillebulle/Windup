@@ -11,25 +11,25 @@
 
 ## Download
 
-**Windup 0.4.10** · [All files and checksums](https://github.com/Spillebulle/Windup/releases/latest)
+**Windup 0.4.11** · [All files and checksums](https://github.com/Spillebulle/Windup/releases/latest)
 
 | System | x86-64 | ARM64 |
 |---|---|---|
-| Windows | [Installer](https://github.com/Spillebulle/Windup/releases/download/v0.4.10/windup-setup-0.4.10-x64.exe) | [Installer](https://github.com/Spillebulle/Windup/releases/download/v0.4.10/windup-setup-0.4.10-arm64.exe) |
-| Debian, Ubuntu, Mint | [`.deb`](https://github.com/Spillebulle/Windup/releases/download/v0.4.10/windup_0.4.10_amd64.deb) | |
-| Fedora, openSUSE | [`.rpm`](https://github.com/Spillebulle/Windup/releases/download/v0.4.10/windup-0.4.10-1.x86_64.rpm) | |
-| Arch, CachyOS | [`.pkg.tar.zst`](https://github.com/Spillebulle/Windup/releases/download/v0.4.10/windup-bin-0.4.10-1-x86_64.pkg.tar.zst) | |
-| Any other Linux | [AppImage](https://github.com/Spillebulle/Windup/releases/download/v0.4.10/Windup-0.4.10-x86_64.AppImage) | |
+| Windows | [Installer](https://github.com/Spillebulle/Windup/releases/download/v0.4.11/windup-setup-0.4.11-x64.exe) | [Installer](https://github.com/Spillebulle/Windup/releases/download/v0.4.11/windup-setup-0.4.11-arm64.exe) |
+| Debian, Ubuntu, Mint | [`.deb`](https://github.com/Spillebulle/Windup/releases/download/v0.4.11/windup_0.4.11_amd64.deb) | |
+| Fedora, openSUSE | [`.rpm`](https://github.com/Spillebulle/Windup/releases/download/v0.4.11/windup-0.4.11-1.x86_64.rpm) | |
+| Arch, CachyOS | [`.pkg.tar.zst`](https://github.com/Spillebulle/Windup/releases/download/v0.4.11/windup-bin-0.4.11-1-x86_64.pkg.tar.zst) | |
+| Any other Linux | [AppImage](https://github.com/Spillebulle/Windup/releases/download/v0.4.11/Windup-0.4.11-x86_64.AppImage) | |
 
 ## Install
 
 | System | Install |
 |---|---|
 | Windows, Linux, with [Brokey](https://github.com/Spillebulle/Brokey) | Search for Windup and choose Install |
-| Ubuntu, Debian, Mint | `sudo apt install ./windup_0.4.10_amd64.deb` |
-| Fedora, openSUSE | `sudo dnf install ./windup-0.4.10-1.x86_64.rpm` |
-| Arch, CachyOS | `sudo pacman -U ./windup-bin-0.4.10-1-x86_64.pkg.tar.zst` |
-| Any other Linux | `chmod +x Windup-0.4.10-x86_64.AppImage`, then open it |
+| Ubuntu, Debian, Mint | `sudo apt install ./windup_0.4.11_amd64.deb` |
+| Fedora, openSUSE | `sudo dnf install ./windup-0.4.11-1.x86_64.rpm` |
+| Arch, CachyOS | `sudo pacman -U ./windup-bin-0.4.11-1-x86_64.pkg.tar.zst` |
+| Any other Linux | `chmod +x Windup-0.4.11-x86_64.AppImage`, then open it |
 | Windows | Open the installer; if SmartScreen warns, choose More info, then Run anyway |
 
 The Linux packages add the [Spillebulle archive](https://github.com/Spillebulle/packages) so Windup updates with the

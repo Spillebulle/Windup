@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.11
+
+- On Windows, a screenshot copied by Windup now pastes into terminal apps with Ctrl+V, for example into Claude Code in Windows Terminal. The picture also goes on the clipboard as a file, as with Win+Shift+S, so pasting into a folder makes a PNG of it.
+
 ## 0.4.10
 
 - In Steps, the review list no longer draws each step over the picture of the one before it, so every picture and its caption can be read.
