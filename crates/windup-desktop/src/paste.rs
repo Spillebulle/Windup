@@ -99,19 +99,19 @@ pub fn set_clipboard_image(img: image::RgbaImage) -> bool {
     #[cfg(target_os = "windows")]
     let file = picture_file::write(&img);
     let img = RustImageData::from_dynamic_image(image::DynamicImage::ImageRgba8(img));
-    if ctx.set_image(img).is_err() {
-        return false;
-    }
+    let copied = ctx.set_image(img).is_ok();
     #[cfg(target_os = "windows")]
-    match file {
-        Ok(path) => {
-            if !picture_file::offer(&path) {
-                log::warn!("clipboard: could not add {} as a file", path.display());
+    if copied {
+        match file {
+            Ok(path) => {
+                if !picture_file::offer(&path) {
+                    log::warn!("clipboard: could not add {} as a file", path.display());
+                }
             }
+            Err(why) => log::warn!("clipboard: picture file not written: {why}"),
         }
-        Err(why) => log::warn!("clipboard: picture file not written: {why}"),
     }
-    true
+    copied
 }
 
 /// The copy of a copied picture that goes on the clipboard as a file.
