@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.12
+
+- On Windows, Windup now works in windows that run as administrator, such as Task Manager or an admin terminal. Its shortcuts work while one is in front, Win+V and Win+Shift+V paste into it, Steps records clicks in it, and Esc closes a capture opened over it. Before, Windows kept those windows' keys and clicks away from Windup. The installer sets up a small helper for this that runs with administrator rights while Windup runs, so there is no prompt. It only watches the keyboard and mouse for Windup, and it pastes into an admin window only right after you chose something in Win+V or pressed Win+Shift+V yourself.
+- On Windows, minimising the Windup window now puts it in the notification area. Minimised, its shortcuts used to stop working until the window was brought back.
+- On Windows, Windup draws with DirectX 12 only. On some NVIDIA machines it could crash in the graphics driver.
+
 ## 0.4.11
 
 - On Windows, a screenshot copied by Windup now pastes into terminal apps with Ctrl+V, for example into Claude Code in Windows Terminal. The picture also goes on the clipboard as a file, as with Win+Shift+S, so pasting into a folder makes a PNG of it.
