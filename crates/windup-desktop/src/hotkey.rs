@@ -62,7 +62,7 @@ pub enum HotkeyEvent {
 }
 
 impl HotkeyEvent {
-    fn from_action(action: Action, target: Target) -> Self {
+    pub(crate) fn from_action(action: Action, target: Target) -> Self {
         match action {
             Action::ClipboardPopup => Self::ClipboardPopup { target },
             Action::PastePlain => Self::PastePlainText { target },
@@ -76,6 +76,32 @@ impl HotkeyEvent {
             Action::RecordStop => Self::RecordStop,
             Action::RecordCancel => Self::RecordCancel,
         }
+    }
+}
+
+impl HotkeyEvent {
+    /// The action a key fired and the window that was in front, for the
+    /// helper to pass on; `None` for events that come from no key.
+    #[cfg(target_os = "windows")]
+    pub(crate) fn action_and_hwnd(&self) -> Option<(Action, isize)> {
+        let hwnd = |t: &Target| match t {
+            Target::Hwnd(h) => *h,
+            _ => 0,
+        };
+        Some(match self {
+            Self::ClipboardPopup { target } => (Action::ClipboardPopup, hwnd(target)),
+            Self::PastePlainText { target } => (Action::PastePlain, hwnd(target)),
+            Self::Capture { target } => (Action::CaptureLauncher, hwnd(target)),
+            Self::Screenshot { target } => (Action::Screenshot, hwnd(target)),
+            Self::Record { target } => (Action::Video, hwnd(target)),
+            Self::PickColour { target } => (Action::ColourPicker, hwnd(target)),
+            Self::Steps => (Action::Steps, 0),
+            Self::Step => (Action::Step, 0),
+            Self::RecordPause => (Action::RecordPause, 0),
+            Self::RecordStop => (Action::RecordStop, 0),
+            Self::RecordCancel => (Action::RecordCancel, 0),
+            Self::StepsStop | Self::Show | Self::Reload => return None,
+        })
     }
 }
 
@@ -164,7 +190,10 @@ impl HotkeyListener {
             return;
         }
         #[cfg(target_os = "windows")]
-        LIVE.store(code, Ordering::SeqCst);
+        {
+            LIVE.store(code, Ordering::SeqCst);
+            crate::helper::link::send(windup_core::helper::Request::Live(code));
+        }
         match (live, live_kind(was)) {
             (Some(LiveKind::Video), _) => log::info!("recording keys bound"),
             (Some(LiveKind::Steps), _) => log::info!("steps keys bound"),
@@ -458,6 +487,75 @@ static STEPS_BINDINGS: std::sync::RwLock<Vec<(u16, ShortcutModifiers, Action)>> 
 #[cfg(target_os = "windows")]
 static LIVE: AtomicU8 = AtomicU8::new(0);
 
+/// The process a fired key lets take the foreground: 0 for this one. The
+/// helper sets Windup's, so its popup can come up over an elevated window.
+#[cfg(target_os = "windows")]
+static FOREGROUND_PID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Whether the hook thread registers [`hotkey_fallbacks`]: Windup does, the
+/// helper leaves them to it.
+#[cfg(target_os = "windows")]
+static FALLBACKS: AtomicBool = AtomicBool::new(true);
+
+/// In the helper: fired keys let `windup_pid` take the foreground, and no
+/// hotkeys are registered.
+#[cfg(target_os = "windows")]
+pub(crate) fn helper_mode(windup_pid: u32) {
+    FOREGROUND_PID.store(windup_pid, Ordering::SeqCst);
+    FALLBACKS.store(false, Ordering::SeqCst);
+}
+
+/// In the helper: a table Windup sent.
+#[cfg(target_os = "windows")]
+pub(crate) fn set_helper_table(
+    kind: windup_core::helper::TableKind,
+    rows: Vec<(u16, ShortcutModifiers, Action)>,
+) {
+    use windup_core::helper::TableKind;
+    let table = match kind {
+        TableKind::Tools => &BINDINGS,
+        TableKind::Video => &RECORDING_BINDINGS,
+        TableKind::Steps => &STEPS_BINDINGS,
+    };
+    if let Ok(mut t) = table.write() {
+        *t = rows;
+    }
+}
+
+/// In the helper: the session Windup says runs.
+#[cfg(target_os = "windows")]
+pub(crate) fn set_live_code(code: u8) {
+    LIVE.store(code, Ordering::SeqCst);
+}
+
+/// What a helper must be told to match keys as this hook does.
+#[cfg(target_os = "windows")]
+pub(crate) fn helper_state() -> Vec<windup_core::helper::Request> {
+    use windup_core::helper::{Request, TableKind};
+    let mut out = Vec::new();
+    for (kind, table) in [
+        (TableKind::Tools, &BINDINGS),
+        (TableKind::Video, &RECORDING_BINDINGS),
+        (TableKind::Steps, &STEPS_BINDINGS),
+    ] {
+        if let Ok(t) = table.read() {
+            out.push(Request::Table(kind, t.clone()));
+        }
+    }
+    out.push(Request::Live(LIVE.load(Ordering::SeqCst)));
+    out
+}
+
+/// An event from elsewhere (the helper), sent as the hook sends its own.
+#[cfg(target_os = "windows")]
+pub(crate) fn send_event(event: HotkeyEvent) {
+    if let Ok(guard) = EVENT_SENDER.lock()
+        && let Some(sender) = guard.as_ref()
+    {
+        let _ = sender.send(event);
+    }
+}
+
 #[cfg(target_os = "windows")]
 thread_local! {
     /// Keys whose press the hook swallowed, until their release (`key_verdict`).
@@ -510,6 +608,9 @@ fn set_windows_tables(config: &Config) {
     if let Ok(mut table) = STEPS_BINDINGS.write() {
         *table = windows_table(&session_bindings(config, LiveKind::Steps));
     }
+    for r in helper_state() {
+        crate::helper::link::send(r);
+    }
     let thread = HOOK_THREAD.load(Ordering::SeqCst);
     if thread != 0 {
         // SAFETY: a plain thread message; a thread that is gone drops it.
@@ -527,6 +628,9 @@ fn set_windows_tables(config: &Config) {
 #[cfg(target_os = "windows")]
 fn register_fallbacks(held: &[(u16, ShortcutModifiers)]) -> Vec<(u16, ShortcutModifiers)> {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey};
+    if !FALLBACKS.load(Ordering::SeqCst) {
+        return Vec::new();
+    }
     for i in 0..held.len() {
         // SAFETY: thread hotkeys this thread registered.
         unsafe { UnregisterHotKey(std::ptr::null_mut(), i as i32 + 1) };
@@ -591,7 +695,7 @@ fn fire_fallback((vk, held): (u16, ShortcutModifiers)) {
 }
 
 #[cfg(target_os = "windows")]
-fn start_windows_hook(tx: Sender<HotkeyEvent>, running: Arc<AtomicBool>) {
+pub(crate) fn start_windows_hook(tx: Sender<HotkeyEvent>, running: Arc<AtomicBool>) {
     // One hook per process: a second would share the first's `LIVE`.
     let first = EVENT_SENDER.lock().unwrap().replace(tx).is_none();
     debug_assert!(first, "the Windows hook was started twice");
@@ -631,6 +735,10 @@ fn start_windows_hook(tx: Sender<HotkeyEvent>, running: Arc<AtomicBool>) {
 
                     let vk = p.vkCode as u16;
                     let is_down = wparam == WM_KEYDOWN as usize || wparam == WM_SYSKEYDOWN as usize;
+                    if is_down {
+                        // For the helper's paste check: input no program made.
+                        crate::helper::LAST_INPUT.store(p.time, Ordering::Relaxed);
+                    }
 
                     let mut matched = None;
                     let mut win_down = false;
@@ -682,9 +790,14 @@ fn start_windows_hook(tx: Sender<HotkeyEvent>, running: Arc<AtomicBool>) {
                         Verdict::Fire(action) => {
                             let target = Target::Hwnd(GetForegroundWindow() as isize);
 
-                            // Explicitly permit this process to take foreground window
+                            // Let Windup take the foreground: this process,
+                            // or in the helper, the Windup it serves.
+                            let pid = match FOREGROUND_PID.load(Ordering::Relaxed) {
+                                0 => windows_sys::Win32::System::Threading::GetCurrentProcessId(),
+                                pid => pid,
+                            };
                             windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(
-                                windows_sys::Win32::System::Threading::GetCurrentProcessId(),
+                                pid,
                             );
 
                             if let Ok(guard) = EVENT_SENDER.lock()

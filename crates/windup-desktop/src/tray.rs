@@ -7,7 +7,8 @@
 //! hidden window would stop `update`, and with it the hotkeys and the
 //! clipboard popup. A cloaked window is still "visible" to the system: it
 //! keeps painting but is not drawn, and taking it out of the taskbar and
-//! Alt+Tab is a tool-window style.
+//! Alt+Tab is a tool-window style. Minimising goes to the tray too
+//! ([`minimise_to_tray`]): a minimised window gets no `WM_PAINT` either.
 //!
 //! The icon belongs to a hidden window of its own class on its own thread.
 //! A second `windup` finds that window and posts it `WM_SHOW_RUNNING`.
@@ -204,6 +205,61 @@ pub fn conceal(hwnd: isize, hidden: bool) {
     if !hidden {
         cloak(hwnd, false);
     }
+}
+
+/// Posted by the main window to itself: a minimise slipped past
+/// `SC_MINIMIZE` (Win+D, Win+M), so restore it out of sight and conceal it.
+const WM_TO_TRAY: u32 = WM_APP + 0x3A1;
+
+/// Makes minimising the main window put Windup in the tray instead. Windows
+/// sends no `WM_PAINT` to a minimised window either, so minimised, Windup
+/// would stop reading its shortcuts until the window came back.
+pub fn minimise_to_tray(hwnd: isize) {
+    use windows_sys::Win32::UI::Shell::SetWindowSubclass;
+    if hwnd == 0 {
+        return;
+    }
+    // SAFETY: our own window, from its own thread; the procedure is static.
+    let ok = unsafe { SetWindowSubclass(hwnd as HWND, Some(minimise_proc), 1, 0) };
+    if ok == 0 {
+        log::warn!("could not watch the window's minimise");
+    }
+}
+
+unsafe extern "system" fn minimise_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    _id: usize,
+    _data: usize,
+) -> LRESULT {
+    use windows_sys::Win32::UI::Shell::DefSubclassProc;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        SC_MINIMIZE, SIZE_MINIMIZED, SW_SHOWNOACTIVATE, WM_SIZE, WM_SYSCOMMAND,
+    };
+    match msg {
+        // The title bar's button, the taskbar button, Win+Down.
+        WM_SYSCOMMAND if wparam & 0xFFF0 == SC_MINIMIZE as usize => {
+            conceal(hwnd as isize, true);
+            return 0;
+        }
+        WM_SIZE if wparam == SIZE_MINIMIZED as usize => {
+            cloak(hwnd as isize, true);
+            // SAFETY: a message to our own window.
+            unsafe { PostMessageW(hwnd, WM_TO_TRAY, 0, 0) };
+        }
+        WM_TO_TRAY => {
+            // SAFETY: our own window, from its own thread. Cloaked, the
+            // restore is not seen.
+            unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
+            conceal(hwnd as isize, true);
+            return 0;
+        }
+        _ => {}
+    }
+    // SAFETY: passes the message on down the chain.
+    unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
 }
 
 fn wide(s: &str) -> Vec<u16> {

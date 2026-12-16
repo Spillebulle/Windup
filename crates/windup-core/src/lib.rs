@@ -3,6 +3,7 @@ pub mod clipboard;
 pub mod colour;
 pub mod config;
 pub mod cosmic_shortcuts;
+pub mod helper;
 pub mod hotkeys;
 pub mod install;
 pub mod ipc;

@@ -311,6 +311,11 @@ fn release_wait_keys(trigger_vk: u16) -> Vec<u16> {
 }
 
 pub fn dispatch_paste_to_target(target: Target) {
+    // An elevated window is out of this process's reach: the helper pastes.
+    #[cfg(target_os = "windows")]
+    if crate::helper::link::paste(target, TRIGGER_VK.load(Ordering::Relaxed)) {
+        return;
+    }
     thread::spawn(move || {
         #[cfg(target_os = "windows")]
         let target_hwnd = match target {

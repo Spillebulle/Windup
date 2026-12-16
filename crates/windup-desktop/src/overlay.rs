@@ -1079,6 +1079,7 @@ unsafe fn force_foreground(hwnd: windows_sys::Win32::Foundation::HWND) {
             AttachThreadInput(me, theirs, 0);
         }
     }
+    crate::helper::link::focus_if_refused(hwnd as isize);
 }
 
 /// Hides the overlay now rather than when egui drops its viewport at the

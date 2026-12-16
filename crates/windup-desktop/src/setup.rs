@@ -36,7 +36,8 @@ pub fn run() -> eframe::Result<()> {
     };
     let palette = Palette::of(Mode::Dark, ACCENT_HUE);
 
-    let options = eframe::NativeOptions {
+    #[allow(unused_mut)]
+    let mut options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Install Windup")
             .with_icon(windup_ui::art::window_icon(&palette))
@@ -45,6 +46,8 @@ pub fn run() -> eframe::Result<()> {
             .with_maximize_button(false),
         ..Default::default()
     };
+    #[cfg(target_os = "windows")]
+    crate::pace::dx12_only(&mut options);
     eframe::run_native(
         "Windup setup",
         options,

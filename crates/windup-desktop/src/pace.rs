@@ -21,6 +21,20 @@ const ASK_AGAIN: Duration = Duration::from_secs(5);
 /// without it would refuse the surface, and `AutoNoVsync` falls back.
 pub(crate) fn options(options: &mut eframe::NativeOptions) {
     options.wgpu_options.present_mode = wgpu::PresentMode::AutoNoVsync;
+    dx12_only(options);
+}
+
+/// DirectX 12 only, unless `WGPU_BACKEND` says otherwise. Windows always
+/// has it (WARP without a GPU). The default list adds Vulkan and OpenGL,
+/// and on NVIDIA both are `nvoglv64.dll`, which left a thread that later
+/// called into a DLL already unloaded: Windup crashed while an elevated
+/// window had the keyboard, once the helper made that something it handles.
+pub(crate) fn dx12_only(options: &mut eframe::NativeOptions) {
+    if wgpu::Backends::from_env().is_none()
+        && let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_options.wgpu_setup
+    {
+        setup.instance_descriptor.backends = wgpu::Backends::DX12;
+    }
 }
 
 /// Puts Windup one step ahead of ordinary programs. It does next to nothing

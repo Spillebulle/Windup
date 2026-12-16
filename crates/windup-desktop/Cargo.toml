@@ -78,6 +78,9 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_IO",
     "Win32_Storage_FileSystem",
     "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_SystemInformation",
     "Win32_System_LibraryLoader",
 ] }
 # The settings window's HWND, to cloak it when it closes to the tray.

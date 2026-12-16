@@ -76,6 +76,45 @@
                Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 and NOT Installed" />
     </UI>
 
+    <!--
+      The elevated helper's scheduled task (windup-desktop/src/helper), for the
+      person who runs the install: [UserSID]. Without it Windows keeps an admin
+      window's keys, clicks and pastes away from Windup. Deferred and not
+      impersonated, because only an elevated process may make a task that runs
+      with full rights; the SID comes in through CustomActionData. Return
+      "ignore": Windup works without the helper, so it must never fail an
+      install. Registered on install, repair and upgrade; removed on an
+      uninstall that is not part of an upgrade.
+    -->
+    <SetProperty Id="RegisterHelper"
+                 Value="&quot;[#WindupExe]&quot; --register-helper [UserSID]"
+                 Before="RegisterHelper"
+                 Sequence="execute" />
+    <CustomAction Id="RegisterHelper"
+                  BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)"
+                  DllEntry="WixQuietExec"
+                  Execute="deferred"
+                  Impersonate="no"
+                  Return="ignore" />
+    <SetProperty Id="UnregisterHelper"
+                 Value="&quot;[#WindupExe]&quot; --unregister-helper [UserSID]"
+                 Before="UnregisterHelper"
+                 Sequence="execute" />
+    <CustomAction Id="UnregisterHelper"
+                  BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)"
+                  DllEntry="WixQuietExec"
+                  Execute="deferred"
+                  Impersonate="no"
+                  Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="RegisterHelper"
+              After="InstallFiles"
+              Condition="NOT REMOVE~=&quot;ALL&quot;" />
+      <Custom Action="UnregisterHelper"
+              Before="RemoveFiles"
+              Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+    </InstallExecuteSequence>
+
     <StandardDirectory Id="ProgramFiles6432Folder">
       <Directory Id="INSTALLFOLDER" Name="Windup" />
     </StandardDirectory>

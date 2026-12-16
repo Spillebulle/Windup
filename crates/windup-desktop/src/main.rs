@@ -4,6 +4,8 @@
 mod autostart;
 mod capture;
 mod cursor;
+#[cfg(target_os = "windows")]
+mod helper;
 mod hotkey;
 #[cfg(target_os = "linux")]
 mod linux;
@@ -279,6 +281,10 @@ impl WindupApp {
         #[cfg(target_os = "windows")]
         {
             autostart::sync(config.launch_at_login);
+            if !startup.settings_only {
+                tray::minimise_to_tray(main_hwnd);
+                helper::link::start();
+            }
             if startup.in_tray {
                 tray::cloak(main_hwnd, true);
             }
@@ -1209,6 +1215,7 @@ fn focus_and_clip_popup_window(
         if fg_thread != 0 && fg_thread != cur_thread {
             AttachThreadInput(cur_thread, fg_thread, 0);
         }
+        helper::link::focus_if_refused(hwnd as isize);
 
         hwnd as isize
     }
@@ -1238,6 +1245,18 @@ fn main() -> eframe::Result<()> {
         std::env::current_exe().is_ok_and(|exe| windup_core::install::payload::carried_by(&exe));
     if windup_core::install::is_setup(std::env::args(), carries_payload) {
         return setup::run();
+    }
+
+    // The elevated helper, and the installer registering its task. No window.
+    #[cfg(target_os = "windows")]
+    {
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        if args.first().map(String::as_str) == Some("--helper") {
+            std::process::exit(helper::serve::run());
+        }
+        if let Some(code) = helper::task::command_line(&args) {
+            std::process::exit(code);
+        }
     }
 
     // A development aid: grab the screen, write it out, leave. No window.

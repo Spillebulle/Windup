@@ -116,6 +116,9 @@ pub(crate) mod windows {
             // SAFETY: for a non-negative code, `lparam` is the event's
             // MSLLHOOKSTRUCT.
             let info = unsafe { &*(lparam as *const MSLLHOOKSTRUCT) };
+            if windup_core::steps::clicks::windows_button(msg).is_some() {
+                crate::helper::link::local_click(msg, info.pt.x, info.pt.y, info.time);
+            }
             // try_lock: the hook must never wait. It misses a press only
             // while a watch starts or stops.
             if let Some(press) = press_from(msg, (info.pt.x, info.pt.y), super::now())
@@ -146,6 +149,8 @@ pub(crate) mod windows {
                     log::warn!("steps: a click watch is already running");
                     return None;
                 }
+                // Clicks over elevated windows come from the helper.
+                crate::helper::link::set_click_sink(Some(tx.clone()));
                 *sender = Some(tx);
             }
             let (ready_tx, ready_rx) = channel();
@@ -186,6 +191,7 @@ pub(crate) mod windows {
                 }),
                 None => {
                     log::warn!("steps: the mouse hook could not be installed");
+                    crate::helper::link::set_click_sink(None);
                     *SENDER.lock().unwrap_or_else(|e| e.into_inner()) = None;
                     None
                 }
@@ -201,6 +207,7 @@ pub(crate) mod windows {
             if let Some(thread) = self.thread.take() {
                 let _ = thread.join();
             }
+            crate::helper::link::set_click_sink(None);
             *SENDER.lock().unwrap_or_else(|e| e.into_inner()) = None;
         }
     }

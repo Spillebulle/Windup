@@ -221,10 +221,24 @@ The setup executable and `windup_core::install` are Windows-only by design.
 Other platforms install through their own package formats, so they need no
 installer window.
 
+## The admin-window helper task (Windows)
+
+`windup.wxs` runs `windup.exe --register-helper [UserSID]` after `InstallFiles`
+(install, repair, upgrade) and `--unregister-helper [UserSID]` before
+`RemoveFiles` on an uninstall that is not an upgrade: deferred, not
+impersonated (SYSTEM), `Return="ignore"`. That makes or removes the scheduled
+task `Windup helper <SID>`, which Windup runs at start to get its elevated
+helper with no prompt. `UserSID` is whoever ran the install, which under the
+setup exe and the updater is the person at the machine. Another account on the
+same PC gets no task until it runs an install or `--register-helper` from an
+elevated prompt. Check after an install with
+`schtasks /Query /TN "Windup helper <SID>" /V /FO LIST`.
+
 ## Not done yet
 
 - Code signing. The setup file and `windup.exe` are unsigned, so SmartScreen
-  warns on first run.
+  warns on first run. Signed, `uiAccess` would also let Windup reach admin
+  windows without the helper.
 - An in-app update check.
 - A tray icon, and start at sign-in on Windows. (Linux writes an XDG
   autostart entry.)
