@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.13
+
+- Windup uses much less video memory. On Windows with three monitors it went from about 450 MB to about 70 MB while it waits in the notification area. It asks the graphics driver for less on Linux too.
+- On Windows, the capture bar, Screenshot and the colour picker open about twice as fast. The picture of the screen is now taken in about 25 ms instead of 70 to 130.
+- On Windows, the other monitors no longer flash black when a capture or the colour picker closes, and a capture no longer comes up black now and then.
+- On Windows, the frozen picture no longer moves down by a pixel when a capture opens.
+- On Windows, "do not disturb" no longer turns on by itself while a capture is open.
+- On Windows, the text in the clipboard popup no longer wobbles while you resize it.
+
 ## 0.4.12
 
 - On Windows, Windup now works in windows that run as administrator, such as Task Manager or an admin terminal. Its shortcuts work while one is in front, Win+V and Win+Shift+V paste into it, Steps records clicks in it, and Esc closes a capture opened over it. Before, Windows kept those windows' keys and clicks away from Windup. The installer sets up a small helper for this that runs with administrator rights while Windup runs, so there is no prompt. It only watches the keyboard and mouse for Windup, and it pastes into an admin window only right after you chose something in Win+V or pressed Win+Shift+V yourself.
