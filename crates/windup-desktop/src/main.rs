@@ -4,6 +4,7 @@
 mod autostart;
 mod capture;
 mod cursor;
+mod frugal;
 #[cfg(target_os = "windows")]
 mod helper;
 mod hotkey;
@@ -93,6 +94,13 @@ struct WindupApp {
     popup_placing: bool,
     popup_pos: Option<(f32, f32)>,
     popup_logical_pos: Option<[f32; 2]>,
+    /// Windows: the popup's window while it is open, in points: all the room
+    /// its card can be resized in (`placement::resize_room`), fixed until it
+    /// closes so the window itself never changes size under a drag.
+    popup_room: Option<Area>,
+    /// When the popup last closed: its window keeps the room's size until
+    /// Windows' fade-out is over, or the fading picture moved with it.
+    popup_closed_at: Option<std::time::Instant>,
     target: Target,
     /// Where overlays go: only the viewport host draws them here.
     host: Host,
@@ -316,7 +324,12 @@ impl WindupApp {
             settings_only: startup.settings_only,
             video_pane_open: false,
             steps_pane: StepsPane::default(),
-            popup_view: PopupView::new(),
+            popup_view: {
+                let mut view = PopupView::new();
+                // Windows moves only the card (see `popup_room`).
+                view.resizes_window = !cfg!(target_os = "windows");
+                view
+            },
             popup_open: false,
             popup_opened_at: None,
             popup_has_focused: false,
@@ -324,6 +337,8 @@ impl WindupApp {
             popup_placing: false,
             popup_pos: None,
             popup_logical_pos: None,
+            popup_room: None,
+            popup_closed_at: None,
             target: Target::None,
             host: plan.host,
             overlay: overlay::Overlay::default(),
@@ -753,6 +768,15 @@ impl eframe::App for WindupApp {
                         let (lx, ly) = placement::place((cx / ppp, cy / ppp), area, (pw, ph));
 
                         self.popup_logical_pos = Some([lx, ly]);
+                        self.popup_room = Some(placement::resize_room(
+                            Area {
+                                left: lx,
+                                top: ly,
+                                right: lx + pw,
+                                bottom: ly + ph,
+                            },
+                            area,
+                        ));
                         self.target = target;
                         self.popup_pos = Some((cx, cy));
                         self.popup_open = true;
@@ -869,6 +893,23 @@ impl eframe::App for WindupApp {
 
             let viewport_id = egui::ViewportId::from_hash_of("clipboard_history_popup");
 
+            let card = Area {
+                left: logical_x,
+                top: logical_y,
+                right: logical_x + pw,
+                bottom: logical_y + ph,
+            };
+            // Windows, while open: the room to resize the card in, so a drag
+            // never resizes the window (see `popup_room`). Hidden, the card.
+            let fading = self
+                .popup_closed_at
+                .is_some_and(|t| t.elapsed() < POPUP_FADE);
+            let window = match self.popup_room {
+                Some(room) if cfg!(target_os = "windows") && (self.popup_open || fading) => room,
+                _ => card,
+            };
+            let card_offset = egui::vec2(card.left - window.left, card.top - window.top);
+
             let viewport_builder = egui::ViewportBuilder::default()
                 .with_title("Clipboard History")
                 .with_icon(self.app_icon.clone())
@@ -877,8 +918,8 @@ impl eframe::App for WindupApp {
                 .with_always_on_top()
                 .with_active(true)
                 .with_visible(self.popup_open && !self.popup_first_frame)
-                .with_inner_size([pw, ph])
-                .with_position([logical_x, logical_y]);
+                .with_inner_size([window.right - window.left, window.bottom - window.top])
+                .with_position([window.left, window.top]);
 
             let mut close_popup = false;
             let mut popup_action: Option<PopupAction> = None;
@@ -891,6 +932,7 @@ impl eframe::App for WindupApp {
                 } else if class == egui::ViewportClass::Immediate {
                     let popup_hwnd = focus_and_clip_popup_window(
                         "Clipboard History",
+                        card_offset,
                         pw,
                         ph,
                         ppp,
@@ -913,10 +955,16 @@ impl eframe::App for WindupApp {
                     egui::CentralPanel::default()
                         .frame(egui::Frame::NONE.fill(egui::Color32::TRANSPARENT))
                         .show(ctx, |ui| {
-                            let hist = self.history.lock().unwrap();
-                            if let Some(action) = self.popup_view.ui(ui, &hist, &p_palette) {
-                                popup_action = Some(action);
-                            }
+                            let card_rect = egui::Rect::from_min_size(
+                                ui.max_rect().min + card_offset,
+                                egui::vec2(pw, ph),
+                            );
+                            ui.scope_builder(egui::UiBuilder::new().max_rect(card_rect), |ui| {
+                                let hist = self.history.lock().unwrap();
+                                if let Some(action) = self.popup_view.ui(ui, &hist, &p_palette) {
+                                    popup_action = Some(action);
+                                }
+                            });
                         });
 
                     let is_focused = ctx.input(|i| i.viewport().focused);
@@ -985,6 +1033,17 @@ impl eframe::App for WindupApp {
                         self.last_saved_state =
                             (hist.len(), hist.get(0).map(|e| e.id).unwrap_or(0));
                     }
+                    PopupAction::Resize(w, h) | PopupAction::ResizeLeft(w, h, _)
+                        if cfg!(target_os = "windows") =>
+                    {
+                        // Only the card moves, inside the room it has.
+                        let left = matches!(action, PopupAction::ResizeLeft(..));
+                        let c = placement::resized(card, window, w, h, left);
+                        self.popup_logical_pos = Some([c.left, c.top]);
+                        self.config.clipboard.popup_width = c.right - c.left;
+                        self.config.clipboard.popup_height = c.bottom - c.top;
+                        self.config.save();
+                    }
                     PopupAction::Resize(w, h) => {
                         self.config.clipboard.popup_width = w;
                         self.config.clipboard.popup_height = h;
@@ -1010,6 +1069,9 @@ impl eframe::App for WindupApp {
 
             if close_popup {
                 self.popup_open = false;
+                self.popup_closed_at = Some(std::time::Instant::now());
+                // Back to the card's size once the fade is over.
+                ctx.request_repaint_after(POPUP_FADE + std::time::Duration::from_millis(50));
                 #[cfg(target_os = "windows")]
                 hide_popup_window("Clipboard History");
                 reset_popup_clipping_cache();
@@ -1051,8 +1113,16 @@ fn popup_dismissed(elapsed_ms: u128, has_focused: bool, unfocused: bool) -> bool
         }
 }
 
+/// How long Windows' fade-out of a hidden popup lasts, with room to spare.
+const POPUP_FADE: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// A window and the card its region was last cut to: x, y, width, height in
+/// physical pixels.
 #[cfg(target_os = "windows")]
-static LAST_CLIPPED: std::sync::Mutex<Option<(isize, i32, i32)>> = std::sync::Mutex::new(None);
+type Clipped = (isize, i32, i32, i32, i32);
+
+#[cfg(target_os = "windows")]
+static LAST_CLIPPED: std::sync::Mutex<Option<Clipped>> = std::sync::Mutex::new(None);
 
 #[cfg(target_os = "windows")]
 pub fn reset_popup_clipping_cache() {
@@ -1106,6 +1176,7 @@ unsafe extern "system" fn no_frame_paint(
 #[cfg(target_os = "windows")]
 fn focus_and_clip_popup_window(
     title: &str,
+    offset: egui::Vec2,
     width: f32,
     height: f32,
     ppp: f32,
@@ -1154,12 +1225,14 @@ fn focus_and_clip_popup_window(
         // Set GCLP_HBRBACKGROUND to NULL to avoid GDI erasing with white
         SetClassLongPtrW(hwnd, GCLP_HBRBACKGROUND, 0);
 
+        let px = (offset.x * ppp).round() as i32;
+        let py = (offset.y * ppp).round() as i32;
         let pw = (width * ppp).round() as i32;
         let ph = (height * ppp).round() as i32;
 
         let needs_clip = if let Ok(mut guard) = LAST_CLIPPED.lock() {
-            if *guard != Some((hwnd as isize, pw, ph)) {
-                *guard = Some((hwnd as isize, pw, ph));
+            if *guard != Some((hwnd as isize, px, py, pw, ph)) {
+                *guard = Some((hwnd as isize, px, py, pw, ph));
                 true
             } else {
                 false
@@ -1178,9 +1251,15 @@ fn focus_and_clip_popup_window(
             };
             let _ = DwmExtendFrameIntoClientArea(hwnd, &margins);
 
-            // 2. Set DWM corner preference (DWMWA_WINDOW_CORNER_PREFERENCE = 33, DWMWCP_ROUND = 2)
-            let round_pref: u32 = 2;
-            let _ = DwmSetWindowAttribute(hwnd, 33, &round_pref as *const _ as *const _, 4);
+            // 2. No corners or border from DWM (DWMWA_WINDOW_CORNER_PREFERENCE
+            // = 33, DWMWCP_DONOTROUND = 1; DWMWA_BORDER_COLOR = 34,
+            // DWMWA_COLOR_NONE): the region below rounds the card, and
+            // Windows 11 drew its border round the whole window, which
+            // reaches past the card while the popup is open (`popup_room`).
+            let no_round: u32 = 1;
+            let _ = DwmSetWindowAttribute(hwnd, 33, &no_round as *const _ as *const _, 4);
+            let no_border: u32 = 0xFFFF_FFFE;
+            let _ = DwmSetWindowAttribute(hwnd, 34, &no_border as *const _ as *const _, 4);
 
             // A window with a region loses DWM's frame drawing, so Windows
             // would paint a classic frame over the card whenever it gains or
@@ -1189,7 +1268,9 @@ fn focus_and_clip_popup_window(
 
             // 3. Set physical window region to cut away all corner pixels outside radius
             let r = (8.0 * ppp).round() as i32; // metrics::RADIUS_CARD is 8.0
-            let rgn = CreateRoundRectRgn(0, 0, pw + 1, ph + 1, r * 2, r * 2);
+            // Only the card: the rest of the window is the room it can be
+            // resized into, and clicks there go to the windows below.
+            let rgn = CreateRoundRectRgn(px, py, px + pw + 1, py + ph + 1, r * 2, r * 2);
             if !rgn.is_null() && SetWindowRgn(hwnd, rgn, 1) == 0 {
                 DeleteObject(rgn);
             }
@@ -1224,6 +1305,7 @@ fn focus_and_clip_popup_window(
 #[cfg(not(target_os = "windows"))]
 fn focus_and_clip_popup_window(
     _title: &str,
+    _offset: egui::Vec2,
     _width: f32,
     _height: f32,
     _ppp: f32,
@@ -1361,7 +1443,6 @@ fn main() -> eframe::Result<()> {
     let initial_palette = resolve_palette(&config, mode);
 
     let app_icon = windup_ui::art::window_icon(&initial_palette);
-    #[cfg_attr(not(target_os = "windows"), allow(unused_mut))]
     let mut options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Windup")
@@ -1375,6 +1456,7 @@ fn main() -> eframe::Result<()> {
             .with_transparent(true),
         ..Default::default()
     };
+    frugal::options(&mut options);
     #[cfg(target_os = "windows")]
     {
         pace::options(&mut options);
@@ -1542,7 +1624,12 @@ fn step_shot_test(path: &std::path::Path) -> i32 {
 /// `windup --capture-test out.png`: the whole desktop as one PNG. The exit
 /// code is the process's.
 fn capture_test(path: &std::path::Path) -> i32 {
-    let shot = match capture::grab_all() {
+    #[cfg(target_os = "windows")]
+    capture::dxgi::warm_and_wait();
+    let started = std::time::Instant::now();
+    let grabbed = capture::grab_all();
+    eprintln!("windup: grabbed in {} ms", started.elapsed().as_millis());
+    let shot = match grabbed {
         Ok(shot) => shot,
         Err(e) => {
             eprintln!("windup: {}", e.message());

@@ -50,6 +50,19 @@ pub struct Mapping {
     pub layout: DRect,
 }
 
+/// The part of a window of `window` points that shows a monitor of
+/// `layout` desktop units, at `ppp` units per point: the monitor's own size
+/// from the window's corner. On Windows the window reaches a pixel past the
+/// monitor, so a full-screen game is not detected; stretched over that pixel
+/// the picture moved down by up to one.
+pub fn monitor_surface(window: Rect, layout: DRect, ppp: f32) -> Rect {
+    if ppp <= 0.0 {
+        return window;
+    }
+    let size = vec2(layout.w / ppp, layout.h / ppp).min(window.size());
+    Rect::from_min_size(window.min, size)
+}
+
 impl Mapping {
     /// Points per desktop unit on each axis.
     pub fn points_per_unit(&self) -> Vec2 {
@@ -256,12 +269,9 @@ impl CaptureView {
         p: &Palette,
         keys: &EditorKeys,
     ) -> Option<Outcome> {
-        if self.done {
-            return None;
-        }
         let layout = session.shot.monitors.get(monitor)?.layout;
         let map = Mapping {
-            surface: ui.max_rect(),
+            surface: monitor_surface(ui.max_rect(), layout, ui.ctx().pixels_per_point()),
             layout,
         };
         if !map.surface.is_positive() || layout.w <= 0.0 || layout.h <= 0.0 {
@@ -274,6 +284,12 @@ impl CaptureView {
             Mode::Light
         };
         self.upload(ui.ctx(), session, monitor);
+        if self.done {
+            // Still the picture: the windows hide after this frame, and the
+            // ones painted empty flashed black on the other monitors.
+            self.paint(ui, session, monitor, &map, p, theme, now, false);
+            return None;
+        }
 
         let mut out = self.keys(ui, session, keys);
 
@@ -318,11 +334,32 @@ impl CaptureView {
         if self.textures.contains_key(&monitor) {
             return;
         }
-        let img = &session.shot.monitors[monitor].image;
-        let size = [img.width() as usize, img.height() as usize];
+        let image = monitor_image(session, monitor);
+        self.insert_texture(ctx, monitor, image);
+    }
+
+    /// Every monitor's picture as a texture, before the first frame: each is
+    /// converted on a thread of its own. One by one, in each window's first
+    /// frame, they took 9 to 13 ms a 2560 x 1440 monitor, three in a row
+    /// before any window could show.
+    pub fn preload(&mut self, ctx: &egui::Context, session: &Session) {
+        if self.textures.is_empty() {
+            self.set_images(ctx, monitor_images(&session.shot));
+        }
+    }
+
+    /// Every monitor's texture from `images`, as [`monitor_images`] makes
+    /// them (on any thread) for the same shot.
+    pub fn set_images(&mut self, ctx: &egui::Context, images: Vec<ColorImage>) {
+        for (m, image) in images.into_iter().enumerate() {
+            self.insert_texture(ctx, m, image);
+        }
+    }
+
+    fn insert_texture(&mut self, ctx: &egui::Context, monitor: usize, image: ColorImage) {
         let tex = ctx.load_texture(
             format!("windup-capture-monitor-{monitor}"),
-            screen_image(size, img.as_raw()),
+            image,
             TextureOptions::LINEAR,
         );
         self.textures.insert(monitor, tex);
@@ -706,17 +743,49 @@ impl CaptureView {
 /// the same and the first is several times quicker to make; a picture that is
 /// not (a step's, edited elsewhere) is converted.
 fn screen_image(size: [usize; 2], rgba: &[u8]) -> ColorImage {
-    let opaque = rgba
+    // One pass, in fixed-size chunks the compiler can do many at once: a
+    // screen is always opaque, so the copy is all there is to do.
+    let mut alpha = 255u8;
+    let pixels: Vec<Color32> = rgba
         .as_chunks::<4>()
         .0
         .iter()
-        .fold(255, |all, px| all & px[3])
-        == 255;
-    if opaque {
-        ColorImage::from_rgba_premultiplied(size, rgba)
+        .map(|&[r, g, b, a]| {
+            alpha &= a;
+            Color32::from_rgba_premultiplied(r, g, b, a)
+        })
+        .collect();
+    if alpha == 255 && pixels.len() == size[0] * size[1] {
+        ColorImage::new(size, pixels)
     } else {
         ColorImage::from_rgba_unmultiplied(size, rgba)
     }
+}
+
+fn monitor_image(session: &Session, monitor: usize) -> ColorImage {
+    shot_image(&session.shot.monitors[monitor].image)
+}
+
+fn shot_image(img: &image::RgbaImage) -> ColorImage {
+    screen_image([img.width() as usize, img.height() as usize], img.as_raw())
+}
+
+/// Each monitor's picture in `shot` as egui wants it, in the shot's order,
+/// each converted on a thread of its own.
+pub fn monitor_images(shot: &windup_core::capture::geometry::DesktopShot) -> Vec<ColorImage> {
+    std::thread::scope(|scope| {
+        let jobs: Vec<_> = shot
+            .monitors
+            .iter()
+            .map(|m| scope.spawn(move || shot_image(&m.image)))
+            .collect();
+        jobs.into_iter()
+            .map(|j| {
+                j.join()
+                    .unwrap_or_else(|_| ColorImage::new([0, 0], Vec::new()))
+            })
+            .collect()
+    })
 }
 
 /// Whether the loupe shows: when it is on, while choosing (any target: the
@@ -824,6 +893,24 @@ fn cursor(session: &Session, d: [f32; 2]) -> CursorIcon {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_pixel_past_the_monitor_is_left_out() {
+        let layout = DRect {
+            x: 0.0,
+            y: 0.0,
+            w: 2560.0,
+            h: 1440.0,
+        };
+        let window = Rect::from_min_size(pos2(0.0, 0.0), vec2(2560.0, 1441.0));
+        assert_eq!(
+            monitor_surface(window, layout, 1.0),
+            Rect::from_min_size(pos2(0.0, 0.0), vec2(2560.0, 1440.0))
+        );
+        // Never past a window smaller than the monitor (1706.67 at 1.5).
+        let window = Rect::from_min_size(pos2(0.0, 0.0), vec2(1706.0, 960.0));
+        assert_eq!(monitor_surface(window, layout, 1.5), window);
+    }
 
     /// A monitor left of the primary, at 2x: 1280 x 800 desktop units on a
     /// surface of 640 x 400 points, placed away from the origin.

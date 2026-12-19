@@ -34,7 +34,7 @@ pub fn run(
 ) -> Closed {
     log::info!("popup window: opening");
     let mut closed = Closed::default();
-    let options = eframe::NativeOptions {
+    let mut options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Clipboard History")
             .with_app_id(crate::APP_ID)
@@ -46,6 +46,7 @@ pub fn run(
         run_and_return: true,
         ..Default::default()
     };
+    crate::frugal::options(&mut options);
     let result = eframe::run_native(
         "Windup",
         options,
@@ -156,7 +157,7 @@ pub fn notice(
     log::info!("notice window: opening");
     let size = notice_size(message, &palette);
     let mut later = Vec::new();
-    let options = eframe::NativeOptions {
+    let mut options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Windup notice")
             .with_app_id(crate::APP_ID)
@@ -169,6 +170,7 @@ pub fn notice(
         run_and_return: true,
         ..Default::default()
     };
+    crate::frugal::options(&mut options);
     let result = eframe::run_native(
         "Windup",
         options,

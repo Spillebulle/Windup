@@ -52,9 +52,86 @@ pub fn centre(area: Area, size: (f32, f32)) -> (f32, f32) {
     (x.max(area.left), y.max(area.top))
 }
 
+/// The popup's smallest and largest size, in points.
+pub const MIN_SIZE: (f32, f32) = (280.0, 260.0);
+pub const MAX_SIZE: (f32, f32) = (900.0, 1000.0);
+
+/// The window that holds the popup's card while it is open, as an [`Area`]:
+/// every place the card can reach by its two bottom grips without the window
+/// changing size, inside `area`. Resizing an OS window had Windows stretch the
+/// last frame to the new size until the next one came, so the text wobbled at
+/// every step; in a window this big only the card and its clip change.
+pub fn resize_room(card: Area, area: Area) -> Area {
+    Area {
+        left: (card.right - MAX_SIZE.0).max(area.left).min(card.left),
+        top: card.top,
+        right: (card.left + MAX_SIZE.0).min(area.right).max(card.right),
+        bottom: (card.top + MAX_SIZE.1).min(area.bottom).max(card.bottom),
+    }
+}
+
+/// The card after a drag of its bottom-right (`left == false`) or
+/// bottom-left grip to `width` x `height`, kept within its size limits and
+/// inside `room`. The top edge and the edge opposite the grip stay put.
+pub fn resized(card: Area, room: Area, width: f32, height: f32, left: bool) -> Area {
+    let h = height.clamp(MIN_SIZE.1, MAX_SIZE.1);
+    let bottom = (card.top + h).min(room.bottom.max(card.top + MIN_SIZE.1));
+    let w = width.clamp(MIN_SIZE.0, MAX_SIZE.0);
+    if left {
+        Area {
+            left: (card.right - w).max(room.left.min(card.right - MIN_SIZE.0)),
+            bottom,
+            ..card
+        }
+    } else {
+        Area {
+            right: (card.left + w).min(room.right.max(card.left + MIN_SIZE.0)),
+            bottom,
+            ..card
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn card(x: f32, y: f32, w: f32, h: f32) -> Area {
+        Area {
+            left: x,
+            top: y,
+            right: x + w,
+            bottom: y + h,
+        }
+    }
+
+    #[test]
+    fn the_room_reaches_as_far_as_either_grip_can_pull() {
+        let c = card(1000.0, 100.0, 400.0, 500.0);
+        let r = resize_room(c, SCREEN);
+        assert_eq!(r, card(500.0, 100.0, 1400.0, 980.0));
+    }
+
+    #[test]
+    fn the_room_stays_on_the_screen_and_never_cuts_the_card() {
+        let c = card(10.0, 700.0, 400.0, 500.0);
+        let r = resize_room(c, SCREEN);
+        assert_eq!((r.left, r.right), (0.0, 910.0));
+        assert_eq!(r.bottom, 1200.0, "the card itself is past the bottom");
+    }
+
+    #[test]
+    fn a_drag_keeps_the_opposite_edge_and_stays_in_the_room() {
+        let c = card(1000.0, 100.0, 400.0, 500.0);
+        let room = resize_room(c, SCREEN);
+        let right = resized(c, room, 2000.0, 300.0, false);
+        assert_eq!(right, card(1000.0, 100.0, 900.0, 300.0));
+        let left = resized(c, room, 600.0, 100.0, true);
+        assert_eq!(left, card(800.0, 100.0, 600.0, MIN_SIZE.1));
+        let past = resized(c, room, 900.0, 2000.0, true);
+        assert_eq!(past.left, room.left);
+        assert_eq!(past.bottom, room.bottom);
+    }
 
     const SCREEN: Area = Area {
         left: 0.0,

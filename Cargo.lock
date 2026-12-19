@@ -5420,6 +5420,7 @@ dependencies = [
  "wayland-protocols-misc",
  "wayland-protocols-wlr",
  "wgpu",
+ "windows 0.58.0",
  "windows-sys 0.61.2",
  "windup-core",
  "windup-ui",

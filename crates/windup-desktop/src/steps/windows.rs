@@ -33,6 +33,8 @@ impl Camera for GdiCamera {
     }
 
     fn shoot(&mut self, at: Option<[f32; 2]>) -> Result<Shot, CaptureError> {
+        // The first picture of a session may still be GDI's.
+        crate::capture::dxgi::warm();
         let point = point(at);
         // With no pointer at all, the monitor at the desktop's origin: the
         // primary one.

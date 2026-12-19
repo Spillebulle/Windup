@@ -39,7 +39,7 @@ pub fn run(dir: PathBuf) -> eframe::Result<()> {
             return Ok(());
         }
     };
-    let options = eframe::NativeOptions {
+    let mut options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(REVIEW_TITLE)
             .with_app_id(crate::APP_ID)
@@ -49,6 +49,7 @@ pub fn run(dir: PathBuf) -> eframe::Result<()> {
         run_and_return: true,
         ..Default::default()
     };
+    crate::frugal::options(&mut options);
     let mut exported = None;
     eframe::run_native(
         "Windup",

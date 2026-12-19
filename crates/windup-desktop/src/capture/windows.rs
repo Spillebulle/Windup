@@ -1,4 +1,5 @@
-//! The GDI back end: `BitBlt` each monitor from the screen into a DIB, and
+//! The Windows back end: each monitor by Desktop Duplication ([`super::dxgi`])
+//! or, where that cannot, `BitBlt` from the screen into a DIB; and
 //! `EnumWindows` for the picker.
 //!
 //! Everything runs with the thread made per-monitor DPI aware for the
@@ -212,17 +213,23 @@ fn shoot(list: &[Monitor]) -> Result<Vec<MonitorShot>, CaptureError> {
     })
 }
 
+/// Desktop Duplication first ([`super::dxgi`], 3 to 8 ms), else GDI.
 fn shoot_one(m: &Monitor) -> Result<MonitorShot, CaptureError> {
     // DPI awareness is each thread's own.
     let _dpi = DpiScope::enter();
-    // SAFETY: the screen DC is released below on every path.
-    let screen = unsafe { GetDC(null_mut()) };
-    if screen.is_null() {
-        return Err(CaptureError::Failed("GetDC failed".into()));
-    }
-    let image = blit(screen, &m.rect);
-    // SAFETY: releases the DC taken above.
-    unsafe { ReleaseDC(null_mut(), screen) };
+    let (w, h) = (m.rect.right - m.rect.left, m.rect.bottom - m.rect.top);
+    let duplicated = if w > 0 && h > 0 {
+        super::dxgi::shoot(&m.name, w as u32, h as u32)
+    } else {
+        Err("a monitor has no area".into())
+    };
+    let image = match duplicated {
+        Ok(image) => Ok(image),
+        Err(why) => {
+            log::debug!("capture: {} by GDI: {why}", m.name);
+            gdi_one(&m.rect)
+        }
+    };
     Ok(MonitorShot {
         layout: layout_of(m),
         image: image?,
@@ -230,6 +237,18 @@ fn shoot_one(m: &Monitor) -> Result<MonitorShot, CaptureError> {
         scale: m.scale,
         refresh_hz: m.refresh_hz,
     })
+}
+
+fn gdi_one(rect: &RECT) -> Result<image::RgbaImage, CaptureError> {
+    // SAFETY: the screen DC is released below on every path.
+    let screen = unsafe { GetDC(null_mut()) };
+    if screen.is_null() {
+        return Err(CaptureError::Failed("GetDC failed".into()));
+    }
+    let image = blit(screen, rect);
+    // SAFETY: releases the DC taken above.
+    unsafe { ReleaseDC(null_mut(), screen) };
+    image
 }
 
 pub fn grab() -> Result<DesktopShot, CaptureError> {

@@ -38,6 +38,7 @@ impl Gpu {
         .map_err(|e| format!("no graphics adapter for the popup: {e}"))?;
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("windup popup"),
+            memory_hints: crate::frugal::HINTS,
             ..Default::default()
         }))
         .map_err(|e| format!("no graphics device for the popup: {e}"))?;

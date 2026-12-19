@@ -10,6 +10,8 @@ use windup_core::capture::backend::{Facts, Still, still_order};
 use windup_core::capture::geometry::{DRect, DesktopShot};
 use windup_core::capture::pick::WindowRect;
 
+#[cfg(target_os = "windows")]
+pub(crate) mod dxgi;
 pub(crate) mod finish;
 pub(crate) mod gate;
 pub(crate) mod ipcrects;

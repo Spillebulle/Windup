@@ -31,6 +31,9 @@ pub struct PopupView {
     pub search_query: String,
     pub request_focus: bool,
     pub scroll_to_selected: bool,
+    /// The grips resize the window the card fills. Off where the host draws
+    /// the card inside a bigger window and moves only the card (Windows).
+    pub resizes_window: bool,
     textures: HashMap<u64, egui::TextureHandle>,
 }
 
@@ -42,6 +45,7 @@ impl PopupView {
             search_query: String::new(),
             request_focus: true,
             scroll_to_selected: false,
+            resizes_window: true,
             textures: HashMap::new(),
         }
     }
@@ -302,8 +306,10 @@ impl PopupView {
             let current_size = total_rect.size();
             let new_w = (current_size.x + delta.x).clamp(280.0, 900.0);
             let new_h = (current_size.y + delta.y).clamp(260.0, 1000.0);
-            ui.ctx()
-                .send_viewport_cmd(egui::ViewportCommand::InnerSize(vec2(new_w, new_h)));
+            if self.resizes_window {
+                ui.ctx()
+                    .send_viewport_cmd(egui::ViewportCommand::InnerSize(vec2(new_w, new_h)));
+            }
             action = Some(PopupAction::Resize(new_w, new_h));
         }
 
@@ -347,8 +353,10 @@ impl PopupView {
             let new_w = (current_size.x - delta.x).clamp(280.0, 900.0);
             let new_h = (current_size.y + delta.y).clamp(260.0, 1000.0);
             let actual_dx = current_size.x - new_w;
-            ui.ctx()
-                .send_viewport_cmd(egui::ViewportCommand::InnerSize(vec2(new_w, new_h)));
+            if self.resizes_window {
+                ui.ctx()
+                    .send_viewport_cmd(egui::ViewportCommand::InnerSize(vec2(new_w, new_h)));
+            }
             action = Some(PopupAction::ResizeLeft(new_w, new_h, actual_dx));
         }
 

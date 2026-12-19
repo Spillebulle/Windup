@@ -83,6 +83,14 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_SystemInformation",
     "Win32_System_LibraryLoader",
 ] }
+# Desktop Duplication for stills (capture/dxgi.rs). 0.58 is the version
+# wgpu-hal already builds, so this only adds the D3D11 bindings.
+windows = { version = "0.58", features = [
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+] }
 # The settings window's HWND, to cloak it when it closes to the tray.
 raw-window-handle = "0.6"
 # The update check and download. Windows' own TLS: rustls would need a C
